@@ -16,7 +16,7 @@ public struct VillageHeroState : INetworkStruct
     public float FireCharge,IceCharge,ProtectionCharge;
     public NetworkString<_32> Enchantment;
 }
-public struct VillageEntityState : INetworkStruct {public Vector3 Position;public NetworkBool Active,Opened,Loot;public int Health,ShieldHealth;public Color Color;public float Facing,Action,Frozen,Fuse;public Vector3 Velocity;public NetworkBool Arrow,Dagger,Bomb;}
+public struct VillageEntityState : INetworkStruct {public Vector3 Position;public NetworkBool Active,Opened,Loot;public int Health,ShieldHealth;public Color Color;public float Facing,Action,Frozen,Fuse;public Vector3 Velocity;public NetworkBool Arrow,Dagger,Bomb,Fire,Ice,Arcane;}
 
 // Initial host-authoritative prototype. Clients render snapshots, without local prediction.
 public class VillageNetworkWorld : NetworkBehaviour
@@ -42,6 +42,8 @@ public class VillageNetworkWorld : NetworkBehaviour
     readonly int[] lastLiftPress = new int[2];
     readonly NetworkButtons[] previous=new NetworkButtons[2];
     readonly GameObject[] visuals=new GameObject[32];
+    readonly int[] visualProjKind=new int[32]; // 0=none, 1=arcane, 2=fire, 3=ice, 4=arrow, 5=dagger, 6=bomb
+    static Material fallbackRemoteMat;
     float phaseAt;bool reported;
     bool sawLiftRequest, sawLiftCarry, sawLiftRelease, liftGateSequence;
     bool sawLiftTimeout, sawLiftReject;
@@ -72,8 +74,14 @@ public class VillageNetworkWorld : NetworkBehaviour
     public override void FixedUpdateNetwork()
     {
         if(!HasStateAuthority)return;
-        var players=Runner.ActivePlayers.ToArray();MagePlayer=players.FirstOrDefault(p=>p!=WarriorPlayer);
-        if(players.Length==2)
+        int playerCount = 0;
+        MagePlayer = default;
+        foreach (var p in Runner.ActivePlayers)
+        {
+            playerCount++;
+            if (p != WarriorPlayer) MagePlayer = p;
+        }
+        if(playerCount==2)
         {
             var warriorInput = ReadInput(WarriorPlayer, 0, out var warriorPressed);
             var mageInput = ReadInput(MagePlayer, 1, out var magePressed);
@@ -93,13 +101,47 @@ public class VillageNetworkWorld : NetworkBehaviour
         foreach(var e in enemies)Entities.Set(index++,new VillageEntityState{Active=e&&e.gameObject.activeSelf,Position=e?e.transform.position:Vector3.zero,Health=e?e.health:0,ShieldHealth=e?e.shieldHealth:0,Facing=e?e.Facing:0,Action=e?e.AttackVisual:0,Frozen=e?e.FrozenRemaining:0});
         foreach(var c in chests)Entities.Set(index++,new VillageEntityState{Opened=c.opened,Loot=c.LootActive});
         foreach(var z in zones)Entities.Set(index++,new VillageEntityState{Active=z.gameObject.activeSelf});
-        var shots=FindObjectsByType<VillageBolt>().Select(b=>b.gameObject).Concat(FindObjectsByType<VillageEnemyBolt>().Select(b=>b.gameObject)).Take(32).ToArray();
-        for(int i=0;i<32;i++)
+
+        // Zero-allocation projectile capture using static Active registries (no FindObjectsByType & no .material cloning!)
+        int slot = 0;
+        var pBolts = VillageBolt.Active;
+        for (int b = 0; b < pBolts.Count && slot < 32; b++)
         {
-            if(i>=shots.Length){Projectiles.Set(i,default);continue;}
-            var bolt=shots[i].GetComponent<VillageEnemyBolt>();
-            Projectiles.Set(i,new VillageEntityState{Active=true,Position=shots[i].transform.position,Color=shots[i].GetComponent<Renderer>().material.color,Arrow=bolt&&bolt.arrow,Dagger=bolt&&bolt.dagger,Bomb=bolt&&bolt.bomb,Fuse=bolt?bolt.bombFuse:0,Velocity=bolt?bolt.velocity:Vector3.zero});
+            var pb = pBolts[b];
+            if (!pb) continue;
+            bool isFire = pb.fire;
+            bool isIce = pb.ice;
+            bool isArcane = !isFire && !isIce;
+            Projectiles.Set(slot++, new VillageEntityState
+            {
+                Active = true,
+                Position = pb.transform.position,
+                Color = isIce ? Color.cyan : isFire ? new Color(1f, 0.4f, 0f) : Color.magenta,
+                Facing = pb.direction == 0f ? 1f : pb.direction,
+                Fire = isFire,
+                Ice = isIce,
+                Arcane = isArcane
+            });
         }
+        var eBolts = VillageEnemyBolt.Active;
+        for (int b = 0; b < eBolts.Count && slot < 32; b++)
+        {
+            var eb = eBolts[b];
+            if (!eb) continue;
+            Projectiles.Set(slot++, new VillageEntityState
+            {
+                Active = true,
+                Position = eb.transform.position,
+                Color = eb.dagger ? new Color(0.86f, 0.96f, 1f) : new Color(1f, 0.85f, 0.45f),
+                Facing = eb.velocity.x >= 0f ? 1f : -1f,
+                Arrow = eb.arrow,
+                Dagger = eb.dagger,
+                Bomb = eb.bomb,
+                Fuse = eb.bombFuse,
+                Velocity = eb.velocity
+            });
+        }
+        while (slot < 32) Projectiles.Set(slot++, default);
     }
     bool NewLiftPress(int press, int index)
     {
@@ -138,23 +180,72 @@ public class VillageNetworkWorld : NetworkBehaviour
             Game.Lift.ApplyRemote(LiftRequester, LiftRequestLeft, LiftCarryLeft);
             Game.gateOpen=GateOpen;Game.gate.gameObject.SetActive(!GateOpen);Game.runeCharge=Charge;Game.completed=Completed;Game.checkpoint=Checkpoint;Game.notice=Notice.ToString();
             int index=0;
-            foreach(var e in enemies){var s=Entities[index++];if(e){e.gameObject.SetActive(s.Active);e.transform.position=s.Position;e.health=s.Health;e.shieldHealth=s.ShieldHealth;e.ApplyRemote(s.Facing,s.Action,s.Frozen);}}
+            float smoothT = 1f - Mathf.Exp(-24f * Time.deltaTime);
+            foreach(var e in enemies)
+            {
+                var s=Entities[index++];
+                if(!e) continue;
+                bool wasActive = e.gameObject.activeSelf;
+                if(wasActive != s.Active) e.gameObject.SetActive(s.Active);
+                if(!wasActive || Vector3.Distance(e.transform.position, s.Position) > 3.5f)
+                    e.transform.position = s.Position;
+                else
+                    e.transform.position = Vector3.Lerp(e.transform.position, s.Position, smoothT);
+                e.health=s.Health;e.shieldHealth=s.ShieldHealth;e.ApplyRemote(s.Facing,s.Action,s.Frozen);
+            }
             foreach(var c in chests){var s=Entities[index++];c.ApplyRemote(s.Opened,s.Loot);}
-            foreach(var z in zones)z.gameObject.SetActive(Entities[index++].Active);
+            foreach(var z in zones){var a=Entities[index++].Active;if(z.gameObject.activeSelf!=a)z.gameObject.SetActive(a);}
             for(int i=0;i<32;i++)
             {
                 var s=Projectiles[i];
-                if(s.Active&&!visuals[i]){var o=GameObject.CreatePrimitive(PrimitiveType.Sphere);o.name="Proyectil remoto";Destroy(o.GetComponent<Collider>());o.transform.localScale=Vector3.one*.35f;visuals[i]=o;}
+                int wantedKind = s.Ice ? 3 : s.Fire ? 2 : s.Arcane ? 1 : s.Arrow ? 4 : s.Dagger ? 5 : s.Bomb ? 6 : 7;
+                if(!s.Active)
+                {
+                    if(visuals[i]&&visuals[i].activeSelf)
+                    {
+                        visuals[i].GetComponent<VillageSpellVisual>()?.Impact();
+                        Destroy(visuals[i]);visuals[i]=null;visualProjKind[i]=0;
+                    }
+                    continue;
+                }
+                if(visuals[i]&&visualProjKind[i]!=wantedKind)
+                {
+                    Destroy(visuals[i]);visuals[i]=null;visualProjKind[i]=0;
+                }
+                bool justSpawned = false;
+                if(!visuals[i])
+                {
+                    var o=GameObject.CreatePrimitive(PrimitiveType.Sphere);o.name="Proyectil remoto";Destroy(o.GetComponent<Collider>());o.transform.localScale=Vector3.one*.35f;o.transform.position=s.Position;
+                    if(wantedKind==1)VillageSpellVisual.AttachArcane(o,s.Facing==0?1f:s.Facing);
+                    else if(wantedKind==2||wantedKind==3)VillageSpellVisual.Attach(o,wantedKind==3,s.Facing==0?1f:s.Facing);
+                    else if(wantedKind==4||wantedKind==5)VillageEnemyBolt.StyleProjectile(o.transform,s.Velocity,wantedKind==5);
+                    else if(wantedKind==7)
+                    {
+                        if(!fallbackRemoteMat)
+                        {
+                            fallbackRemoteMat = Resources.Load<Material>("VFX/ArrowTip");
+                            if(!fallbackRemoteMat){var sh=Shader.Find("BattleInKingdoms/Projectile Glow")??Shader.Find("Sprites/Default");fallbackRemoteMat=new Material(sh);fallbackRemoteMat.color=Color.yellow;}
+                        }
+                        o.GetComponent<Renderer>().sharedMaterial=fallbackRemoteMat;
+                    }
+                    visuals[i]=o;visualProjKind[i]=wantedKind;justSpawned=true;
+                }
                 if(visuals[i])
                 {
-                    visuals[i].SetActive(s.Active);if(!s.Active)continue;visuals[i].transform.position=s.Position;
-                    var effect=visuals[i].GetComponent<EnemyBombVisual>();
-                    if(s.Bomb){if(!effect)effect=visuals[i].AddComponent<EnemyBombVisual>();effect.Present(s.Fuse,false);}
+                    if(!visuals[i].activeSelf)visuals[i].SetActive(true);
+                    if(justSpawned || Vector3.Distance(visuals[i].transform.position, s.Position) > 4.0f)
+                        visuals[i].transform.position = s.Position;
                     else
+                        visuals[i].transform.position = Vector3.Lerp(visuals[i].transform.position, s.Position, smoothT);
+                    if(wantedKind<=3)continue;
+                    if(wantedKind==6)
                     {
-                        if(effect)effect.Hide();visuals[i].GetComponent<Renderer>().material.color=s.Color;
-                        if(s.Arrow||s.Dagger)VillageEnemyBolt.StyleProjectile(visuals[i].transform,s.Velocity,s.Dagger);
-                        else {visuals[i].transform.localScale=Vector3.one*.35f;visuals[i].transform.rotation=Quaternion.identity;}
+                        var effect=visuals[i].GetComponent<EnemyBombVisual>() ?? visuals[i].AddComponent<EnemyBombVisual>();
+                        effect.Present(s.Fuse,false);
+                    }
+                    else if(wantedKind==4||wantedKind==5)
+                    {
+                        VillageEnemyBolt.StyleProjectile(visuals[i].transform,s.Velocity,wantedKind==5);
                     }
                 }
             }

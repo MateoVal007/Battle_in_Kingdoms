@@ -1,3 +1,4 @@
+using Kingdoms.Menu;
 using UnityEngine;
 
 namespace Kingdoms.Survival
@@ -26,25 +27,24 @@ namespace Kingdoms.Survival
             HeroPanel(arena.heroes[0],16,"GUERRERO");HeroPanel(arena.heroes[1],954,"MAGO");
             string phase=arena.phase==ArenaPhase.Preparation?"PREPARACIÓN":arena.phase==ArenaPhase.Rest?"DESCANSO":arena.phase==ArenaPhase.Wave?"HORDA "+arena.wave+" / 5":arena.phase==ArenaPhase.Victory?"VICTORIA":"DERROTA DEL EQUIPO";
             GUI.Box(new Rect(442,16,396,75),phase);
-            GUI.Label(new Rect(458,48,365,28),arena.phase==ArenaPhase.Rest||arena.phase==ArenaPhase.Preparation?Mathf.CeilToInt(arena.countdown)+" s · curas +"+arena.HealthRestore+" HP":arena.phase==ArenaPhase.Wave?arena.LivingEnemies+" activos · "+arena.pending+" por aparecer":arena.phase==ArenaPhase.Defeat?"Reiniciando supervivencia en "+Mathf.CeilToInt(arena.countdown)+" s":"Defensa de la plaza");
+            GUI.Label(new Rect(458,48,365,28),arena.phase==ArenaPhase.Rest||arena.phase==ArenaPhase.Preparation?Mathf.CeilToInt(arena.countdown)+" s · curas +"+arena.HealthRestore+" HP":arena.phase==ArenaPhase.Wave?arena.LivingEnemies+" activos · "+arena.pending+" por aparecer":arena.phase==ArenaPhase.Defeat?"Reiniciando supervivencia en "+Mathf.CeilToInt(arena.countdown)+" s":arena.phase==ArenaPhase.Victory?"Pasando al Nivel 3 en "+Mathf.CeilToInt(Mathf.Max(0.1f,arena.countdown))+" s...":"Defensa de la plaza");
             var boss=arena.enemies.Find(e=>e&&e.Giant&&e.health>0);
             if(boss){GUI.Label(new Rect(452,102,385,22),"GIGANTE DE LA MAZA");Bar(new Rect(452,126,376,12),boss.health/(float)boss.maxHealth,new Color(.8f,.22f,.13f));}
-            GUI.Box(new Rect(210,615,860,34),arena.notice);
-            GUI.Box(new Rect(16,661,1000,43),"Clic: destino · WASD: mover · Espacio: salto · F/derecho: atacar · R: magia · Q/E: libro · G/L: escudo · T: revivir · Tab: cambiar");
-            var session=SurvivalSession.Instance;
-            if(session&&!session.Connected)
+            if(arena.phase==ArenaPhase.Victory)
             {
-                if(GUI.Button(new Rect(1090,661,174,43),session.showMenu?"Cerrar online":"Online · 2 jugadores"))session.showMenu=!session.showMenu;
-                if(session.showMenu)
-                {
-                    GUI.Box(new Rect(410,240,460,210),"SUPERVIVENCIA · PHOTON FUSION");
-                    session.room=GUI.TextField(new Rect(435,286,410,32),session.room,32);
-                    if(GUI.Button(new Rect(435,335,195,38),"Crear · guerrero"))session.Connect(true);
-                    if(GUI.Button(new Rect(650,335,195,38),"Entrar · mago"))session.Connect(false);
-                    GUI.Label(new Rect(435,390,410,45),session.status);
-                }
+                GUI.Box(new Rect(400,260,480,120),"¡VICTORIA · JEFE GIGANTE DERROTADO!");
+                GUI.Label(new Rect(430,305,420,28),$"Plaza defendida · Cargando Nivel 3 en {Mathf.CeilToInt(Mathf.Max(0.1f,arena.countdown))} s...");
             }
-            else if(session)GUI.Label(new Rect(900,635,370,25),session.PlayerCount+"/2 · "+session.status);
+            GUI.Box(new Rect(210,615,860,34),arena.notice);
+            GUI.Box(new Rect(16,661,1248,43),"Clic: destino · WASD: mover · Espacio: salto · F/derecho: atacar · R: magia · Q/E: libro · G/L: escudo · T: revivir · Tab: cambiar · Esc: Pausa");
+            var session=SurvivalSession.Instance;
+            if(session&&(session.Connected||session.onlineRequested))
+            {
+                string onlineText=session.Connected
+                    ? $"Online · Sala {session.room} · {session.PlayerCount}/2 · {session.status}"
+                    : $"Online · {session.status}";
+                GUI.Box(new Rect(420,96,440,26),onlineText);
+            }
             GUI.matrix=previous;
         }
     }

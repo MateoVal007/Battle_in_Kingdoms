@@ -1,5 +1,6 @@
 using System.Linq;
 using Fusion;
+using Kingdoms.Menu;
 using UnityEngine;
 
 namespace Kingdoms.Survival
@@ -25,6 +26,7 @@ namespace Kingdoms.Survival
     public sealed class SurvivalNetworkWorld : NetworkBehaviour
     {
         [Networked] public PlayerRef Warrior {get;set;}
+        [Networked] public int HostHeroSlot {get;set;}
         [Networked,Capacity(2)] public NetworkArray<ArenaHeroState> Heroes=>default;
         [Networked,Capacity(64)] public NetworkArray<ArenaEnemyState> Enemies=>default;
         [Networked,Capacity(192)] public NetworkArray<ArenaPickupState> Pickups=>default;
@@ -37,13 +39,23 @@ namespace Kingdoms.Survival
         [Networked] public NetworkString<_256> Notice {get;set;}
         SurvivalArena arena;
         readonly SurvivalProjectile[] shots=new SurvivalProjectile[48];
+        bool clientAdvanceTriggered;
         public override void Spawned()
         {
             arena=SurvivalArena.Instance;arena.externalSimulation=true;
             foreach(var hero in arena.heroes)hero.Initialize();
             Debug.Log("SURVIVAL WORLD SPAWNED authority="+HasStateAuthority+" heroes="+arena.heroes.Length);
-            if(HasStateAuthority)Warrior=Runner.LocalPlayer;
-            else foreach(var hero in arena.heroes)hero.agent.enabled=false;
+            if(HasStateAuthority)
+            {
+                Warrior=Runner.LocalPlayer;
+                HostHeroSlot=BattleMatchConfig.LaunchedFromMenu?Mathf.Clamp(BattleMatchConfig.HostHeroSlot,0,1):0;
+                arena.activeHero=HostHeroSlot;
+            }
+            else
+            {
+                foreach(var hero in arena.heroes)hero.agent.enabled=false;
+                arena.activeHero=1-Mathf.Clamp(HostHeroSlot,0,1);
+            }
         }
         public override void FixedUpdateNetwork()
         {
@@ -51,9 +63,12 @@ namespace Kingdoms.Survival
             var players=Runner.ActivePlayers.ToArray();
             if(players.Length==2)
             {
-                Runner.TryGetInputForPlayer(Warrior,out SurvivalCommand first);
-                Runner.TryGetInputForPlayer(players.First(p=>p!=Warrior),out SurvivalCommand second);
-                arena.commands[0]=first;arena.commands[1]=second;arena.Tick(Runner.DeltaTime);
+                Runner.TryGetInputForPlayer(Warrior,out SurvivalCommand hostCmd);
+                Runner.TryGetInputForPlayer(players.First(p=>p!=Warrior),out SurvivalCommand clientCmd);
+                int hostSlot=Mathf.Clamp(HostHeroSlot,0,1);
+                arena.commands[hostSlot]=hostCmd;
+                arena.commands[1-hostSlot]=clientCmd;
+                arena.Tick(Runner.DeltaTime);
             }
             for(int i=0;i<2;i++)
             {
@@ -70,8 +85,15 @@ namespace Kingdoms.Survival
         public override void Render()
         {
             if(!arena||HasStateAuthority)return;
+            arena.activeHero=1-Mathf.Clamp(HostHeroSlot,0,1);
             arena.phase=(ArenaPhase)Phase;arena.wave=Wave;arena.pending=Pending;arena.countdown=Countdown;arena.notice=Notice.ToString();
             if(arena.exitGate)arena.exitGate.gameObject.SetActive(arena.phase!=ArenaPhase.Victory);
+            if(arena.phase==ArenaPhase.Victory&&arena.countdown<=0.25f&&!clientAdvanceTriggered&&!SurvivalNetworkProbe.Instance)
+            {
+                clientAdvanceTriggered=true;
+                string roomCode=SurvivalSession.Instance?SurvivalSession.Instance.room:BattleMatchConfig.RoomCode;
+                BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level3_ShootEmUp,true,false,roomCode,HostHeroSlot);
+            }
             for(int i=0;i<2;i++)
             {
                 var s=Heroes[i];var h=arena.heroes[i];h.transform.position=Vector3.Distance(h.transform.position,s.Position)>4?s.Position:Vector3.Lerp(h.transform.position,s.Position,1-Mathf.Exp(-25*Time.deltaTime));h.heading=s.Heading;h.health=s.Health;h.armor=s.Armor;h.stars=s.Stars;h.lives=s.Lives;h.attackSerial=s.Attack;h.selectedSpell=s.Spell;h.fire=s.Fire;h.ice=s.Ice;h.protection=s.Protection;h.immuneUntil=Time.time+s.Recovery;h.attackAge=s.AttackAge;h.moveSpeed=s.Speed;h.equipped=s.Equipped;h.guarding=s.Guarding;h.protectedByMagic=s.Protected;h.airborne=s.Airborne;

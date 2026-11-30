@@ -134,7 +134,9 @@ MonoBehaviour:
   daggerThrower: 0
   goblin: 1
   bomber: 0
+  bomberAlt: 0
   shieldHealth: 0
+  whipArmorHits: 0
   detectionRange: 12
   moveSpeed: 2.8
   attackRange: 1.75

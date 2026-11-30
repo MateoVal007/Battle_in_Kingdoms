@@ -48,6 +48,7 @@ namespace Kingdoms.Survival
             if(protectedByMagic){protection=Mathf.Max(0,protection-dt);if(protection<=0)protectedByMagic=false;}
             if(input.JumpSerial!=jumpSerial){jumpSerial=input.JumpSerial;if(!airborne&&jumpMotor.isGrounded&&arena.phase!=ArenaPhase.Victory)BeginJump();}
             guarding=!IsMage&&equipped&&input.Guard&&!airborne;
+            if(guarding)Face(input);
             bool stopped=guarding||attackAge<.18f||arena.phase==ArenaPhase.Victory;
             if(agent.enabled&&agent.isOnNavMesh)agent.isStopped=stopped;
             if(airborne)MoveAir(input,dt);
@@ -56,7 +57,7 @@ namespace Kingdoms.Survival
             Vector3 desired=input.Move.sqrMagnitude>.01f?new Vector3(input.Move.x,0,input.Move.y):airborne?(airHasGoal?airGoal-transform.position:Vector3.zero):agent.enabled?agent.desiredVelocity:Vector3.zero;
             desired.y=0;
             if(airborne)moveSpeed=stopped?0:desired.normalized.magnitude*5.5f;
-            if(desired.sqrMagnitude>.02f&&attackAge>.45f)heading=Vector3.ProjectOnPlane(desired,Vector3.up).normalized;
+            if(!guarding&&desired.sqrMagnitude>.02f&&attackAge>.45f)heading=Vector3.ProjectOnPlane(desired,Vector3.up).normalized;
             bool special=use&&IsMage;
             if(special&&selectedSpell==2)
                 protectedByMagic=!protectedByMagic&&protection>0;
@@ -160,12 +161,21 @@ namespace Kingdoms.Survival
                 if(e&&e.health>0&&Mathf.Abs(e.transform.position.y-at.y)<1&&Vector3.Distance(e.transform.position,at)<.85f)
                     Damage(e.ContactDamage,e.transform.position,false);
         }
-        public bool Damage(int damage,Vector3 source,bool blockable=true)
+        public bool CanBlockFrom(Vector3 source)
         {
-            if(Down||Time.time<immuneUntil||protectedByMagic)return false;
+            if (Down || !guarding || !equipped) return false;
+            var incoming = Vector3.ProjectOnPlane(source - transform.position, Vector3.up).normalized;
+            return Vector3.Dot(incoming, heading) > .15f;
+        }
+        public bool Damage(int damage,Vector3 source,bool blockable=true)=>Damage(damage,source,blockable,out _);
+        public bool Damage(int damage,Vector3 source,bool blockable,out bool blocked)
+        {
+            blocked=false;
+            if(Down||Time.time<immuneUntil)return false;
+            if(protectedByMagic){blocked=true;return false;}
             var incoming=Vector3.ProjectOnPlane(source-transform.position,Vector3.up).normalized;
             if(blockable&&guarding&&equipped&&Vector3.Dot(incoming,heading)>.15f)
-            {armor=Mathf.Max(0,armor-Mathf.Max(1,damage/2));immuneUntil=Time.time+.18f;if(armor==0)equipped=false;view?.Impact();return false;}
+            {blocked=true;armor=Mathf.Max(0,armor-Mathf.Max(1,damage/2));immuneUntil=Time.time+.18f;if(armor==0)equipped=false;view?.Impact();return false;}
             int absorbed=equipped?Mathf.Min(armor,damage/2):0;armor-=absorbed;health=Mathf.Max(0,health-damage+absorbed);
             if(armor==0)equipped=false;immuneUntil=Time.time+3;
             if(Down)
@@ -173,7 +183,7 @@ namespace Kingdoms.Survival
                 deathPosition=arena.SafePoint(transform.position);hasDeathPosition=true;
                 meleePending=guarding=protectedByMagic=false;airborne=airHasGoal=false;verticalVelocity=0;
                 if(jumpMotor)jumpMotor.enabled=false;
-                if(agent&&arena.Authoritative){if(!agent.enabled)agent.enabled=true;agent.Warp(deathPosition);transform.position=deathPosition;agent.ResetPath();agent.isStopped=true;}
+                if(agent&&arena.Authoritative){if(!agent.enabled)agent.enabled=true;agent.Warp(deathPosition);transform.position=deathPosition;if(agent.isOnNavMesh){agent.ResetPath();agent.isStopped=true;}}
                 arena.notice="Jugador derribado · T revive aquí con toda la salud · cuesta 1 vida";arena.CheckDefeat();
             }
             return true;
@@ -184,7 +194,7 @@ namespace Kingdoms.Survival
         {
             health=hp;hasDeathPosition=false;immuneUntil=Time.time+3;airborne=false;verticalVelocity=0;airHasGoal=false;GroundY=at.y;
             if(jumpMotor)jumpMotor.enabled=false;
-            if(agent){if(!agent.enabled&&arena.Authoritative)agent.enabled=true;if(agent.enabled){agent.Warp(at);agent.ResetPath();agent.isStopped=false;clickSerial=arena.commands[id].ClickSerial;}else transform.position=at;}
+            if(agent){if(!agent.enabled&&arena.Authoritative)agent.enabled=true;if(agent.enabled){agent.Warp(at);if(agent.isOnNavMesh){agent.ResetPath();agent.isStopped=false;}clickSerial=arena.commands[id].ClickSerial;}else transform.position=at;}
             else transform.position=at;
             transform.position=at;if(jumpMotor)jumpMotor.enabled=true;
         }

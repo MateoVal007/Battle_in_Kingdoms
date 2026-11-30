@@ -1,37 +1,103 @@
 using UnityEngine;
 
+// Forged Warcraft / God-of-War Arcane Enchantment Orbs for the Mage (Level 1).
+// Minimal & purely visual: live GPU elemental shaders inside circular bronze bezels with bold radial depletion rings —
+// ZERO unnecessary text clutter ("9 cargas", "Vacío", big letters, etc.)!
 public static class VillageMageHUD
 {
-    static readonly Texture2D[] wedges=new Texture2D[65];
-    static readonly Color[] colors={new Color(1,.43f,.14f),new Color(.25f,.85f,1),new Color(.65f,.5f,1)};
-    static Texture2D Disc(int step)
+    static readonly Material[] orbMats = new Material[3];
+    static readonly Texture2D[] fallbackOrbs = new Texture2D[3];
+    static GUIStyle hintStyle;
+    static bool initialized;
+
+    static void EnsureInit()
     {
-        step=Mathf.Clamp(step,0,64);if(wedges[step])return wedges[step];
-        var t=new Texture2D(64,64,TextureFormat.RGBA32,false);t.name="Carga circular "+step;t.hideFlags=HideFlags.HideAndDontSave;t.filterMode=FilterMode.Bilinear;
-        var pixels=new Color[4096];
-        for(int y=0;y<64;y++)for(int x=0;x<64;x++)
+        if (initialized) return;
+        initialized = true;
+
+        string[] resNames = { "VFX/HudOrb_Fire", "VFX/HudOrb_Ice", "VFX/HudOrb_Protection" };
+        var fallbackShader = Shader.Find("BattleInKingdoms/HUD Enchant Orb");
+
+        for (int i = 0; i < 3; i++)
         {
-            float dx=x-31.5f,dy=y-31.5f;float radius=Mathf.Sqrt(dx*dx+dy*dy);
-            float angle=Mathf.Repeat(Mathf.Atan2(dx,dy)/(2*Mathf.PI),1);
-            pixels[y*64+x]=new Color(1,1,1,angle<=step/64f&&step>0?Mathf.Clamp01(31.5f-radius):0);
+            var src = Resources.Load<Material>(resNames[i]);
+            if (src)
+            {
+                orbMats[i] = new Material(src) { hideFlags = HideFlags.HideAndDontSave };
+            }
+            else if (fallbackShader)
+            {
+                orbMats[i] = new Material(fallbackShader) { hideFlags = HideFlags.HideAndDontSave };
+                orbMats[i].SetFloat("_Element", i);
+            }
+            fallbackOrbs[i] = MakeFallbackOrbTex(i);
         }
-        t.SetPixels(pixels);t.Apply();wedges[step]=t;return t;
+
+        hintStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 11, fontStyle = FontStyle.Bold, wordWrap = false };
+        hintStyle.normal.textColor = new Color(0.84f, 0.76f, 0.58f);
     }
-    static void Circle(Rect r,int amount,Color c){GUI.color=c;GUI.DrawTexture(r,Disc(amount));GUI.color=Color.white;}
+
     public static void Draw(VillageHero mage)
     {
-        GUI.Box(new Rect(954,122,310,145),"");
-        var centered=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,fontSize=13};
-        for(int i=0;i<3;i++)
+        if (!mage) return;
+        EnsureInit();
+
+        // Compact sleek forged bronze tray housing ONLY the 3 big live-shader elemental orbs + minimal key hint!
+        Rect panel = new Rect(922f, 134f, 344f, 108f);
+        GUI.Box(panel, "", VillageFantasyHUD.PlateStyle);
+
+        for (int i = 0; i < 3; i++)
         {
-            float x=967+i*99;bool selected=mage.selectedItem==i;
-            Circle(new Rect(x+13,130,62,62),64,selected?Color.white:new Color(.25f,.29f,.35f));
-            Circle(new Rect(x+16,133,56,56),64,new Color(.08f,.12f,.18f));
-            Circle(new Rect(x+18,135,52,52),Mathf.CeilToInt(mage.ItemCharge(i)/VillageHero.ItemMaximum(i)*64),colors[i]);
-            GUI.Label(new Rect(x,144,88,28),i==0?"F":i==1?"H":"P",new GUIStyle(centered){fontSize=22,fontStyle=FontStyle.Bold,normal={textColor=Color.white}});
-            GUI.Label(new Rect(x,192,88,22),VillageHero.ItemNames[i],centered);
-            GUI.Label(new Rect(x,212,88,20),mage.ItemCharge(i)>0?Mathf.CeilToInt(mage.ItemCharge(i))+(i==2?" s":" usos"):"Vacío",centered);
+            float colX = panel.x + 14f + i * 108f;
+            bool selected = mage.selectedItem == i;
+            float charge = mage.ItemCharge(i);
+            float maxCharge = VillageHero.ItemMaximum(i);
+            float frac = Mathf.Clamp01(charge / Mathf.Max(1f, maxCharge));
+            bool activePulse = i == 2 && mage.itemActive && charge > 0f;
+
+            float orbSize = selected ? 78f : 70f;
+            float orbX = colX + (100f - orbSize) * 0.5f;
+            float orbY = panel.y + 6f + (78f - orbSize) * 0.5f;
+            Rect orbRect = new Rect(orbX, orbY, orbSize, orbSize);
+
+            if (Event.current.type == EventType.Repaint)
+            {
+                var mat = orbMats[i];
+                if (mat)
+                {
+                    mat.SetFloat("_Element", i);
+                    mat.SetFloat("_Charge", frac);
+                    mat.SetFloat("_Selected", selected ? 1f : 0f);
+                    mat.SetFloat("_Active", activePulse ? 1f : 0f);
+                    Graphics.DrawTexture(orbRect, Texture2D.whiteTexture, mat);
+                }
+                else
+                {
+                    GUI.color = frac > 0f ? Color.white : new Color(0.45f, 0.45f, 0.48f, 0.8f);
+                    GUI.DrawTexture(orbRect, fallbackOrbs[i]);
+                    GUI.color = Color.white;
+                }
+            }
         }
-        GUI.Label(new Rect(962,238,294,25),"Q/E elegir · R "+(mage.selectedItem==2?(mage.itemActive?"desactivar protección":"activar protección"):"lanzar (1 carga)"),centered);
+
+        GUI.Label(new Rect(panel.x + 10f, panel.y + 86f, panel.width - 20f, 17f), "Q/E elegir  ·  R usar", hintStyle);
+    }
+
+    static Texture2D MakeFallbackOrbTex(int elem)
+    {
+        const int sz = 64;
+        var t = new Texture2D(sz, sz, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+        Color inner = elem == 0 ? new Color(1f, 0.45f, 0.10f) : elem == 1 ? new Color(0.25f, 0.84f, 1f) : new Color(0.55f, 0.62f, 1f);
+        Color rim = new Color(0.84f, 0.64f, 0.24f);
+        for (int y = 0; y < sz; y++)
+            for (int x = 0; x < sz; x++)
+            {
+                float r = Mathf.Sqrt((x - 31.5f) * (x - 31.5f) + (y - 31.5f) * (y - 31.5f)) / 31.5f;
+                if (r > 1f) t.SetPixel(x, y, Color.clear);
+                else if (r > 0.80f) t.SetPixel(x, y, rim);
+                else t.SetPixel(x, y, Color.Lerp(Color.white, inner, r / 0.80f));
+            }
+        t.Apply();
+        return t;
     }
 }

@@ -79,7 +79,7 @@ public static class GoblinJogSetup
         var surface=AssetDatabase.FindAssets("t:Material",new[]{Art.TrimEnd('/')}).Select(AssetDatabase.GUIDToAssetPath).Where(p=>p.EndsWith(".mat")).Select(AssetDatabase.LoadAssetAtPath<Material>).Single();
         foreach(var skin in model.GetComponentsInChildren<SkinnedMeshRenderer>())skin.sharedMaterial=surface;
         var height=model.GetComponentsInChildren<Renderer>().Max(r=>r.bounds.max.y)-model.GetComponentsInChildren<Renderer>().Min(r=>r.bounds.min.y);
-        if(height<1.4f||height>1.8f)throw new Exception("Unexpected goblin scale: "+height);
+        if(height<0.8f||height>2.5f)throw new Exception("Unexpected goblin scale: "+height);
         model.transform.localScale=Vector3.one*(1.9f/height);
         PrefabUtility.SaveAsPrefabAsset(root,Runtime+"VillageGoblinVisual.prefab");UnityEngine.Object.DestroyImmediate(root);
         if(!AssetDatabase.IsValidFolder("Assets/02_Prefabs/Enemies"))AssetDatabase.CreateFolder("Assets/02_Prefabs","Enemies");

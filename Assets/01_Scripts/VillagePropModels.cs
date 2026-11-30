@@ -6,6 +6,7 @@ public static class VillagePropModels
     {
         string key = kind == "Cofre" ? "Cofre" : kind == "Fuego" ? "LibroFuego" : kind == "Hielo" ? "LibroHielo" : kind == "Protección" ? "LibroProteccion" : kind == "Vida extra" ? "VidaExtra" : kind == "Vida extra mago" ? "VidaMago" : null;
         if (kind == "Salud") key = "PocionSalud";
+        if (kind == "Armadura" || kind == "Equipo") key = "ItemArmor";
         if (key == null) return null;
         string name = "Modelo · " + key;
         var existing = owner.transform.Find(name);
@@ -18,11 +19,16 @@ public static class VillagePropModels
         var parentScale = owner.transform.lossyScale;
         holder.transform.localScale = new Vector3(1/parentScale.x,1/parentScale.y,1/parentScale.z);
         var model = Object.Instantiate(prefab,holder.transform,false);
-        model.transform.localRotation = key == "PocionSalud" ? Quaternion.identity : Quaternion.Euler(key.StartsWith("Libro")?0:-90,180,0);
+        model.transform.localRotation = key == "ItemArmor"
+            ? Quaternion.Euler(0f, 180f, 0f)
+            : key == "PocionSalud"
+                ? Quaternion.identity
+                : Quaternion.Euler(key.StartsWith("Libro")?0:-90,180,0);
         var bounds = Bounds(model);
         bool chest = kind == "Cofre";
         var collider = owner.GetComponent<Collider>();
-        var target = chest && collider ? collider.bounds : new Bounds(owner.transform.position,new Vector3(.8f,.7f,.7f));
+        Vector3 itemBox = key == "ItemArmor" ? new Vector3(1.05f, 1.05f, 1.05f) : new Vector3(.8f, .7f, .7f);
+        var target = chest && collider ? collider.bounds : new Bounds(owner.transform.position, itemBox);
         var size = target.size;
         float factor = Mathf.Min(size.x/bounds.size.x,size.y/bounds.size.y,size.z/bounds.size.z)*.98f;
         model.transform.localScale *= factor;
@@ -30,6 +36,18 @@ public static class VillagePropModels
         holder.transform.position += chest
             ? new Vector3(target.center.x-bounds.center.x,target.min.y-bounds.min.y,target.center.z-bounds.center.z)
             : target.center-bounds.center;
+        if (key == "ItemArmor")
+        {
+            // Keep the shield emblem facing the camera (-Z) with a gentle vertical bob and ZERO spin.
+            var ownerAmbient = owner.GetComponent<VillageAmbient>();
+            if (ownerAmbient) ownerAmbient.rotation = Vector3.zero;
+            else
+            {
+                var bobber = holder.AddComponent<VillageAmbient>();
+                bobber.rotation = Vector3.zero;
+                bobber.bob = 0.085f;
+            }
+        }
         return holder.transform;
     }
 

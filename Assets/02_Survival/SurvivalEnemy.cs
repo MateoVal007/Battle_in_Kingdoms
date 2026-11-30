@@ -7,13 +7,13 @@ namespace Kingdoms.Survival
     {
         public SurvivalArena arena;
         public FoeKind kind;
-        public int id,health,maxHealth,shieldHealth,attackSerial;
+        public int id,health,maxHealth,shieldHealth,attackSerial,finalStaggerSerial;
         public Vector3 heading=Vector3.back;
         public bool preparing;
         public float windupRemaining,moveSpeed,frozenUntil;
         public NavMeshAgent agent;
         public SurvivalEnemyView view;
-        float cooldown,repath,vanishAt;
+        float cooldown,repath,vanishAt,staggerUntil;
         SurvivalHero target;int spawnRound;
         public int ContactDamage=>Giant?28:(kind==FoeKind.Runner?8:kind==FoeKind.Goblin?9:10)+Mathf.Clamp(spawnRound-1,0,4);
         public int ProjectileDamage=>Bomber?12+Mathf.Clamp(spawnRound-1,0,4):9+Mathf.Clamp(spawnRound-2,0,3);
@@ -30,10 +30,24 @@ namespace Kingdoms.Survival
             spawnRound=Mathf.Clamp(wave,1,5);
             maxHealth=Giant?720:kind==FoeKind.Dagger?70:Bomber?55:kind==FoeKind.Goblin?46:kind==FoeKind.Runner?48:60;health=maxHealth;
             shieldHealth=kind==FoeKind.Dagger?60:0;
-            agent=gameObject.AddComponent<NavMeshAgent>();agent.radius=Giant?.9f:.4f;agent.height=Giant?3.8f:1.85f;
-            agent.speed=Giant?2.6f:kind==FoeKind.Runner?4.4f:2.7f+(wave-1)*.12f;
-            agent.acceleration=16;agent.stoppingDistance=Giant?2.8f:Bomber?7:kind==FoeKind.Dagger?6:kind==FoeKind.Goblin?1.3f:1.65f;agent.updateRotation=false;
+            agent=gameObject.AddComponent<NavMeshAgent>();agent.radius=Giant?1.15f:.4f;agent.height=Giant?4.8f:1.85f;
+            agent.speed=Giant?2.45f:kind==FoeKind.Runner?4.4f:2.7f+(wave-1)*.12f;
+            agent.acceleration=16;agent.stoppingDistance=Giant?3.2f:Bomber?7:kind==FoeKind.Dagger?6:kind==FoeKind.Goblin?1.3f:1.65f;agent.updateRotation=false;
             view=gameObject.AddComponent<SurvivalEnemyView>();view.enemy=this;view.Initialize();
+            IgnoreHeroBlocking();
+        }
+        void IgnoreHeroBlocking()
+        {
+            if(!arena||arena.heroes==null)return;
+            var enemyCols=GetComponentsInChildren<Collider>(true);
+            foreach(var h in arena.heroes)
+            {
+                if(!h)continue;
+                var heroCols=h.GetComponentsInChildren<Collider>(true);
+                foreach(var ec in enemyCols)
+                    if(ec)foreach(var hc in heroCols)
+                        if(hc&&ec!=hc)Physics.IgnoreCollision(ec,hc,true);
+            }
         }
         void Update(){if(health<=0&&vanishAt>0&&Time.time>=vanishAt)gameObject.SetActive(false);else if(freezeLocked&&!IsFrozen&&health>0)Thaw();}
         void Thaw()
@@ -46,6 +60,7 @@ namespace Kingdoms.Survival
             if(health<=0||!agent||!agent.enabled||!agent.isOnNavMesh)return;
             if(IsFrozen){agent.isStopped=true;agent.nextPosition=frozenPosition;transform.position=frozenPosition;moveSpeed=0;return;}
             if(freezeLocked)Thaw();
+            if(Giant&&!preparing&&Time.time<staggerUntil){agent.isStopped=true;moveSpeed=0;return;}
             SurvivalHero nearest=null;float closest=float.PositiveInfinity;
             foreach(var hero in arena.heroes)
             {
@@ -60,18 +75,18 @@ namespace Kingdoms.Survival
             Vector3 offset=target.transform.position-transform.position;
             var flat=Vector3.ProjectOnPlane(offset,Vector3.up);
             if(flat.sqrMagnitude>.05f&&!preparing)heading=flat.normalized;
-            float distance=offset.magnitude,range=Giant?4.1f:Bomber?12:kind==FoeKind.Dagger?9:kind==FoeKind.Goblin?1.95f:2.25f;
-            agent.speed=(Giant?2.6f:kind==FoeKind.Runner?4.4f:3.1f);
+            float distance=offset.magnitude,range=Giant?4.6f:Bomber?12:kind==FoeKind.Dagger?9:kind==FoeKind.Goblin?1.95f:2.25f;
+            agent.speed=(Giant?2.45f:kind==FoeKind.Runner?4.4f:3.1f);
             if(Bomber)SteerBomber(flat);
             if(preparing)
             {
                 if(!Bomber)agent.isStopped=true;windupRemaining-=dt;
                 if(windupRemaining<=0){preparing=false;Strike();cooldown=Giant?2.5f:Bomber?2.1f:kind==FoeKind.Dagger?1.65f:1.1f;}
             }
-            else if(distance<range&&cooldown<=0&&Mathf.Abs(offset.y)<(kind==FoeKind.Dagger||Bomber?8:1.7f)&&arena.ClearLine(transform.position+Vector3.up*1.2f,target.transform.position+Vector3.up))
+            else if(distance<range&&cooldown<=0&&Mathf.Abs(offset.y)<(kind==FoeKind.Dagger||Bomber?8:Giant?2.4f:1.7f)&&arena.ClearLine(transform.position+Vector3.up*1.2f,target.transform.position+Vector3.up))
             {
                 preparing=true;windupRemaining=Giant?1.2f:kind==FoeKind.Dagger||Bomber?.65f:.5f;
-                strikePoint=Giant?transform.position+heading*2.4f:target.transform.position;attackSerial++;if(!Bomber)agent.isStopped=true;
+                strikePoint=Giant?transform.position+heading*2.65f:target.transform.position;attackSerial++;if(!Bomber)agent.isStopped=true;
             }
             else if(!Bomber)
             {
@@ -117,11 +132,11 @@ namespace Kingdoms.Survival
             }
             else foreach(var hero in arena.heroes)
             {
-                if(hero.Down)continue;
+                if(!hero||hero.Down)continue;
                 var delta=hero.transform.position-(Giant?strikePoint:transform.position);
-                if(Mathf.Abs(delta.y)>1.7f)continue;
+                if(Mathf.Abs(delta.y)>(Giant?2.4f:1.7f))continue;
                 delta.y=0;
-                if(delta.magnitude<(Giant?3.6f:2.4f)&&arena.ClearLine(transform.position+Vector3.up,hero.transform.position+Vector3.up))
+                if(delta.magnitude<(Giant?3.9f:2.4f)&&arena.ClearLine(transform.position+Vector3.up,hero.transform.position+Vector3.up))
                     if(Giant||Vector3.Dot(delta.normalized,heading)>0)hero.Damage(ContactDamage,transform.position,!Giant);
             }
         }
@@ -131,7 +146,20 @@ namespace Kingdoms.Survival
             var from=Vector3.ProjectOnPlane(origin-transform.position,Vector3.up).normalized;
             if(projectile&&shieldHealth>0&&Vector3.Dot(from,heading)>.1f)
             {shieldHealth=Mathf.Max(0,shieldHealth-amount);if(shieldHealth==0)arena.notice="Escudo del lanzadagas destruido";return;}
+            int prevHealth=health;
             health=Mathf.Max(0,health-amount);
+            // Giant super-armor: NEVER interrupts an active attack and ignores normal hit-stun!
+            // Only final blows (<= 25% HP while not mid-swing) stagger the Giant briefly before defeat.
+            if(Giant&&health>0&&!preparing)
+            {
+                int finalThreshold=Mathf.CeilToInt(maxHealth*0.25f);
+                bool enteredFinalPhase=prevHealth>finalThreshold&&health<=finalThreshold;
+                if((enteredFinalPhase||health<=finalThreshold)&&Time.time>=staggerUntil+0.65f)
+                {
+                    staggerUntil=Time.time+0.42f;
+                    finalStaggerSerial++;
+                }
+            }
             if(frozen&&health>0&&CanFreeze)
             {
                 frozenUntil=Time.time+FreezeDuration;preparing=false;windupRemaining=moveSpeed=0;cooldown=Mathf.Max(cooldown,.2f);

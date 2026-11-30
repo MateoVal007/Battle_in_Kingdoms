@@ -18,7 +18,22 @@ namespace Kingdoms.Survival
                 var prefab=Resources.Load<GameObject>("VillageProps/PocionSalud");
                 if(prefab){foreach(Transform child in art)child.gameObject.SetActive(false);var potion=Instantiate(prefab,art,false);potion.name="PocionSalud";}
             }
-            initialPosition=transform.position;basePosition=art?art.localPosition:Vector3.zero;renderers=GetComponentsInChildren<Renderer>(true);if(reserveDrop)available=false;
+            if(kind==SupplyKind.Armor&&art)
+            {
+                var existingArmor=art.Find("ItemArmor");
+                if(existingArmor)
+                {
+                    existingArmor.localRotation=Quaternion.Euler(0,180,0);
+                }
+                else
+                {
+                    var prefab=Resources.Load<GameObject>("VillageProps/ItemArmor");
+                    if(prefab){foreach(Transform child in art)child.gameObject.SetActive(false);var armorObj=Instantiate(prefab,art,false);armorObj.name="ItemArmor";armorObj.transform.localRotation=Quaternion.Euler(0,180,0);armorObj.transform.localScale=Vector3.one*1.15f;}
+                }
+            }
+            initialPosition=transform.position;basePosition=art?art.localPosition:Vector3.zero;
+            foreach(var tm in GetComponentsInChildren<TextMesh>(true)){tm.text="";var mr=tm.GetComponent<MeshRenderer>();if(mr)mr.enabled=false;}
+            renderers=GetComponentsInChildren<Renderer>(true);if(reserveDrop)available=false;
         }
         public bool TryCollect(SurvivalHero h)
         {
@@ -55,8 +70,9 @@ namespace Kingdoms.Survival
                     case SupplyKind.Protection:label.text="PROT +"+SurvivalSupplyRules.ProtectionSeconds(labelRound)+"s";break;
                 }
             }
-            foreach(var r in renderers)if(r)r.enabled=available;
+            foreach(var r in renderers)if(r && !r.GetComponent<TextMesh>())r.enabled=available;
             if(art&&kind==SupplyKind.Star){art.localPosition=basePosition+Vector3.up*Mathf.Sin(Time.time*2.4f+id)*.07f;art.Rotate(Vector3.up,90*Time.deltaTime,Space.World);}
+            else if(art&&kind==SupplyKind.Armor){art.localPosition=basePosition+Vector3.up*Mathf.Sin(Time.time*2.2f+id)*.075f;}
         }
     }
 }

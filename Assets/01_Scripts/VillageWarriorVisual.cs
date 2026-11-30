@@ -24,9 +24,11 @@ public sealed class VillageWarriorVisual : MonoBehaviour
     Renderer[] skins;
     MaterialPropertyBlock tint;
     bool tinted;
+    bool wasDown;
     Transform libraryShield;
     Quaternion shieldRestRotation;
     Vector3 shieldLocalNormal;
+    VillageRastanDeathEffect rastanDeath;
 
     internal void Present(VillageHero hero)
     {
@@ -95,7 +97,7 @@ public sealed class VillageWarriorVisual : MonoBehaviour
         string crouchIdle = armed ? "CrouchIdle" : "CrouchIdleBare";
         bool moving = hero.PresentationSpeed > .1f;
         string clip;
-        if (hero.IsDown) clip = crouchIdle;
+        if (hero.IsDown) clip = "Ready" + suffix;
         else if (hero.PresentationAttackAge < (armed && libraryAttack ? libraryAttackDuration : .30f)) clip = armed ? "SwordSlash" : hero.crouching ? "CrouchPunch" : "Punch";
         else if (airborne) clip = "Jump" + suffix;
         else if (Time.time < landUntil) clip = "Land" + suffix;
@@ -109,31 +111,47 @@ public sealed class VillageWarriorVisual : MonoBehaviour
         else if (moving) clip = (hero.PresentationSpeed > 3f ? "Run" : "Walk") + suffix;
         else clip = "Ready" + suffix;
 
+        if (!rastanDeath)
+        {
+            rastanDeath = GetComponent<VillageRastanDeathEffect>();
+            if (!rastanDeath) rastanDeath = gameObject.AddComponent<VillageRastanDeathEffect>();
+        }
+        var deathVariant = armed ? VillageRastanDeathEffect.Variant.ArmoredWarrior : VillageRastanDeathEffect.Variant.BareWarrior;
+        bool revived = wasDown && !hero.IsDown;
+        if (!hero.IsDown) rastanDeath.SyncState(false, active ? active.transform : transform, deathVariant);
+        if (revived) state = null;
+        wasDown = hero.IsDown;
+
         if (!showingLibraryAttack && !showingPunch)
         {
-        active.speed = hero.IsDown ? .65f : 1f;
+        active.speed = hero.IsDown ? 0f : 1f;
         if (state != clip || (blockImpact && clip == "BlockImpact") ||
             (newAttack && (clip == "SwordSlash" || clip == "Punch" || clip == "CrouchPunch")))
         {
             if (state == null) active.Play(clip, 0, 0);
             else active.CrossFadeInFixedTime(clip, clip is "Guard" or "GuardCrouch" ? .13f : .065f, 0, 0);
+            active.Update(0f);
             state = clip;
         }
 
         }
         else state = null;
 
-        bool flash = hero.RecoveryRemaining > 0 && Mathf.FloorToInt(Time.time * 12) % 2 == 0;
+        if (hero.IsDown)
+            rastanDeath.SyncState(true, active ? active.transform : transform, deathVariant);
+
+        bool reviving = rastanDeath && rastanDeath.IsReviving;
+        bool flash = !hero.IsDown && !reviving && hero.RecoveryRemaining > 0 && Mathf.FloorToInt(Time.time * 12) % 2 == 0;
         if (skins == null) skins = GetComponentsInChildren<Renderer>(true);
-        if (flash || hero.IsDown)
+        if (flash)
         {
-            tint ??= new MaterialPropertyBlock();
-            tint.SetColor("_BaseColor", hero.IsDown ? Color.gray : flash ? new Color(1, .55f, .5f) : Color.white);
-            foreach (var skin in skins) skin.SetPropertyBlock(tint);
+            if (tint == null) tint = new MaterialPropertyBlock();
+            tint.SetColor("_BaseColor", new Color(1, .55f, .5f));
+            foreach (var skin in skins) if (skin) skin.SetPropertyBlock(tint);
         }
-        else if (tinted)
-            foreach (var skin in skins) skin.SetPropertyBlock(null);
-        tinted = flash || hero.IsDown;
+        else if (tinted && !hero.IsDown)
+            foreach (var skin in skins) if (skin) skin.SetPropertyBlock(null);
+        tinted = flash;
     }
 
     void LateUpdate()

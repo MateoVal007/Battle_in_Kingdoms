@@ -106,7 +106,7 @@ public sealed class VillageLift : MonoBehaviour
         Vector3 separation = game.warrior.transform.position - game.mage.transform.position;
         if (separation.sqrMagnitude > AcceptRange * AcceptRange || !ClearPath(separation))
         {
-            game.notice = "Burbuja: acÃ©rquense sin obstÃ¡culos y vuelvan a pulsar G";
+            game.notice = "Burbuja: acérquense sin obstáculos y vuelvan a pulsar G";
             return;
         }
 
@@ -117,7 +117,7 @@ public sealed class VillageLift : MonoBehaviour
         velocity = Vector2.zero;
         liftOff = .7f;
         bubble.SetActive(true);
-        game.notice = "Burbuja activa Â· El mago dirige Â· G para soltar";
+        game.notice = "Burbuja activa · El mago dirige · G para soltar";
     }
 
     bool ClearPath(Vector3 separation)
@@ -141,7 +141,7 @@ public sealed class VillageLift : MonoBehaviour
         if (Carrying)
         {
             GUI.Box(new Rect(395, 172, 490, 30),
-                $"BURBUJA Â· {Mathf.CeilToInt(CarryLeft)} s Â· Mago: dirigir Â· Cualquiera: G soltar");
+                $"BURBUJA · {Mathf.CeilToInt(CarryLeft)} s · Mago: dirigir · Cualquiera: G soltar");
             return;
         }
         if (Requester == 0) return;
@@ -150,7 +150,7 @@ public sealed class VillageLift : MonoBehaviour
         var label = Requester == 1 ? "GUERRERO PIDE BURBUJA" : "MAGO PIDE BURBUJA";
         float x = Mathf.Clamp(point.x * 1280 - 123, 12, 1022);
         float y = Mathf.Clamp((1 - point.y) * 720 - 42, 215, 612);
-        GUI.Box(new Rect(x, y, 246, 43), $"{label}\nG para aceptar Â· {Mathf.CeilToInt(RequestLeft)} s");
+        GUI.Box(new Rect(x, y, 246, 43), $"{label}\nG para aceptar · {Mathf.CeilToInt(RequestLeft)} s");
     }
 }
 

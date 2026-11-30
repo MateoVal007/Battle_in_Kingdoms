@@ -1,0 +1,877 @@
+using System.Collections.Generic;
+using System.Linq;
+using Kingdoms.Menu;
+using UnityEngine;
+
+namespace Kingdoms.ShootEmUp
+{
+    public sealed class ShootEmUpManager : MonoBehaviour
+    {
+        public static ShootEmUpManager Instance { get; private set; }
+
+        public ShootEmUpConfig config = new ShootEmUpConfig();
+        public ShootEmUpHero[] heroes = new ShootEmUpHero[2]; // [0] = Animal Ágil, [1] = Valkiria
+        public ShootEmUpCamera levelCamera;
+        public Transform chamberGate;
+
+        [Header("Materiales compartidos")]
+        public Material animalShotMat;
+        public Material valkyrieShotMat;
+        public Material enemyShotMat;
+        public Material accentGoldMat;
+        public Material flightAuraMat;
+
+        // Multiplayer control flags (managed by ShootEmUpNetworkWorld when online)
+        [HideInInspector] public bool externalHostSimulation;
+        [HideInInspector] public bool externalClientMode;
+        [HideInInspector] public bool automatedTestOverride;
+        [System.NonSerialized] public ShootEmUpCommand automatedCommand;
+
+        public bool IsOnlineSession => ShootEmUpSession.Instance && ShootEmUpSession.Instance.Connected;
+        public bool WaitingForOnlinePartner => IsOnlineSession && ShootEmUpSession.Instance.PlayerCount < 2;
+        public LevelMode Mode { get; private set; } = LevelMode.OnFoot;
+        public int ActiveLocalHero { get; set; } = 0;
+        public int TeamLives { get; private set; }
+        public int Stars { get; private set; }
+        public int Score { get; private set; }
+        public string Notice { get; private set; } = "Tramo 1 · Animal Ágil y Valkiria — llega al Punto de Vuelo";
+        public int RemainingChamberEnemies { get; private set; }
+        public string ChamberGateHint { get; private set; } = "";
+
+        // Dedicated Boss Encounter state (synced cleanly to Online Client!)
+        public ShootEmUpEnemy ActiveBoss { get; private set; }
+        public bool BossEncounterLocked { get; private set; }
+        public float BossAlertLeft { get; private set; }
+        public int ActiveBossIndex => ActiveBoss ? Enemies.IndexOf(ActiveBoss) : -1;
+
+        // Flight scrolling bounds
+        public float FlightStartX { get; private set; }
+        public float FlightEndX { get; private set; }
+        public float FlightBaseY { get; private set; }
+        public float ScrollX { get; private set; }
+
+        // Checkpoint state
+        public Vector3 CheckpointPos { get; private set; } = new Vector3(3f, 0.2f, 0f);
+        public LevelMode CheckpointMode { get; private set; } = LevelMode.OnFoot;
+        readonly HashSet<string> collectedExtraLives = new HashSet<string>();
+
+        // Cooperative combined ability state (single central authority per GDD)
+        public float ComboActiveLeft { get; private set; }
+        public float ComboCooldownLeft { get; private set; }
+        public bool ComboActive => ComboActiveLeft > 0f;
+        float comboPendingAt = -10f;
+        int comboRequester = -1;
+
+        float transitionTimer;
+        LevelMode transitionTarget;
+        Vector3 transitionAnchor;
+        float noticeUntil;
+        float defeatResetTimer;
+        float explosionHoldTimer;
+        bool midAirCheckpointSaved;
+        float localAimDeg;
+        float lastRearAlertAt = -10f;
+        Collider chamberEntryWallCollider;
+
+        public readonly List<ShootEmUpEnemy> Enemies = new List<ShootEmUpEnemy>();
+        public readonly List<ShootEmUpLadder> Ladders = new List<ShootEmUpLadder>();
+        public readonly List<ShootEmUpPickup> Pickups = new List<ShootEmUpPickup>();
+        public readonly List<ShootEmUpModeGate> ModeGates = new List<ShootEmUpModeGate>();
+        public readonly List<ShootEmUpProjectile> ActiveProjectiles = new List<ShootEmUpProjectile>();
+
+        bool listsPopulated;
+
+        void Awake()
+        {
+            Instance = this;
+            TeamLives = config.initialTeamLives;
+            EnsureSceneListsPopulated();
+        }
+
+        static int CompareDeterministic(Component a, Component b)
+        {
+            if (a == b) return 0;
+            if (!a) return -1;
+            if (!b) return 1;
+            Vector3 pa = a.transform.position;
+            Vector3 pb = b.transform.position;
+            int cmp = Mathf.RoundToInt(pa.x * 100f).CompareTo(Mathf.RoundToInt(pb.x * 100f));
+            if (cmp != 0) return cmp;
+            cmp = Mathf.RoundToInt(pa.y * 100f).CompareTo(Mathf.RoundToInt(pb.y * 100f));
+            if (cmp != 0) return cmp;
+            cmp = Mathf.RoundToInt(pa.z * 100f).CompareTo(Mathf.RoundToInt(pb.z * 100f));
+            if (cmp != 0) return cmp;
+            return string.CompareOrdinal(a.name, b.name);
+        }
+
+        // Deterministic world-coordinate sort guarantees 100% IDENTICAL array indices on Host AND Client!
+        public void EnsureSceneListsPopulated()
+        {
+            if (listsPopulated) return;
+            listsPopulated = true;
+
+            Enemies.Clear();
+            Enemies.AddRange(FindObjectsByType<ShootEmUpEnemy>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+            Enemies.Sort(CompareDeterministic);
+
+            Ladders.Clear();
+            Ladders.AddRange(FindObjectsByType<ShootEmUpLadder>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+            Ladders.Sort(CompareDeterministic);
+
+            Pickups.Clear();
+            Pickups.AddRange(FindObjectsByType<ShootEmUpPickup>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+            Pickups.Sort(CompareDeterministic);
+
+            ModeGates.Clear();
+            ModeGates.AddRange(FindObjectsByType<ShootEmUpModeGate>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+            ModeGates.Sort(CompareDeterministic);
+        }
+
+        void Start()
+        {
+            EnsureSceneListsPopulated();
+
+            foreach (var h in heroes)
+                if (h) h.Initialize(this);
+
+            IgnoreHeroToHeroCollisions();
+
+            var entryWallGo = GameObject.Find("Muro entrada cámara");
+            if (entryWallGo) chamberEntryWallCollider = entryWallGo.GetComponent<Collider>();
+
+            if (BattleMatchConfig.LaunchedFromMenu && !BattleMatchConfig.IsOnline)
+                ActiveLocalHero = Mathf.Clamp(BattleMatchConfig.LocalHeroSlot, 0, 1);
+
+            if (!ShootEmUpSession.Instance)
+                new GameObject("Sesión Online Nivel 3").AddComponent<ShootEmUpSession>();
+
+            SetNotice("Nivel 3 · Animal Ágil y Valkiria (S agachar · Tab alternar compañero · Online en HUD)", 6f);
+        }
+
+        void Update()
+        {
+            if (externalClientMode || externalHostSimulation) return;
+
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
+
+            // Local single-player / couch preview: Tab switches between Animal Ágil & Valkiria
+            if (!automatedTestOverride && ShootEmUpInput.SwitchHeroDown && Mode != LevelMode.Victory && Mode != LevelMode.Defeat)
+            {
+                int other = 1 - ActiveLocalHero;
+                if (heroes[other] && !heroes[other].IsDown)
+                {
+                    ActiveLocalHero = other;
+                    localAimDeg = heroes[ActiveLocalHero].AimAngleDeg;
+                    SetNotice($"Controlando a {heroes[ActiveLocalHero].DisplayName}", 2.2f);
+                }
+            }
+
+            if (!automatedTestOverride && ShootEmUpInput.RestartDown && Mode == LevelMode.Defeat)
+                RestartFromBeginning();
+
+            var activeHero = heroes[ActiveLocalHero];
+            var localCmd = automatedTestOverride
+                ? automatedCommand
+                : ShootEmUpInput.SampleCommand(activeHero, this, dt, ref localAimDeg);
+
+            TickWorld(dt);
+
+            for (int i = 0; i < heroes.Length; i++)
+            {
+                var h = heroes[i];
+                if (!h) continue;
+                if (i == ActiveLocalHero)
+                {
+                    h.SimulateStep(dt, localCmd, aiControlled: false);
+                }
+                else
+                {
+                    // Local mode: inactive partner NEVER moves or shoots automatically!
+                    if (Mode == LevelMode.Flight && activeHero)
+                        h.ParkPassivelyInFlight(activeHero.transform.position + new Vector3(-2.1f, i == 0 ? 1.4f : -1.4f, 0f), dt);
+                    else
+                        h.SimulateStep(dt, default, aiControlled: false);
+                }
+            }
+        }
+
+        // Authoritative Photon Fusion tick when 2 players are connected online!
+        public void StepOnlineAuthoritative(float dt, ShootEmUpCommand p1Animal, ShootEmUpCommand p2Valkyrie)
+        {
+            TickWorld(dt);
+            if (heroes.Length > 0 && heroes[0]) heroes[0].SimulateStep(dt, p1Animal, aiControlled: false);
+            if (heroes.Length > 1 && heroes[1]) heroes[1].SimulateStep(dt, p2Valkyrie, aiControlled: false);
+        }
+
+        public void ApplyNetworkSnapshot(LevelMode mode, float scrollX, float flightBaseY,
+            int lives, int stars, int score, float comboActive, float comboCd,
+            bool gateActive, int activeBossIndex, float bossAlertLeft, string notice)
+        {
+            Mode = mode;
+            ScrollX = scrollX;
+            FlightBaseY = flightBaseY;
+            TeamLives = lives;
+            Stars = stars;
+            Score = score;
+            ComboActiveLeft = comboActive;
+            ComboCooldownLeft = comboCd;
+            ActiveBoss = (activeBossIndex >= 0 && activeBossIndex < Enemies.Count) ? Enemies[activeBossIndex] : null;
+            BossEncounterLocked = ActiveBoss != null && ActiveBoss.Alive;
+            BossAlertLeft = bossAlertLeft;
+            Notice = notice;
+            if (chamberGate && chamberGate.gameObject.activeSelf != gateActive)
+                chamberGate.gameObject.SetActive(gateActive);
+        }
+
+        void TickWorld(float dt)
+        {
+            if (ComboActiveLeft > 0f) ComboActiveLeft = Mathf.Max(0f, ComboActiveLeft - dt);
+            if (ComboCooldownLeft > 0f) ComboCooldownLeft = Mathf.Max(0f, ComboCooldownLeft - dt);
+            if (BossAlertLeft > 0f) BossAlertLeft = Mathf.Max(0f, BossAlertLeft - dt);
+
+            UpdateChamberEntryWallCollision();
+
+            // Deterministic pickup sweep every simulation tick (both OnFoot AND Flight, Local AND Online Host!)
+            if (Mode != LevelMode.Victory && Mode != LevelMode.Defeat)
+            {
+                for (int i = 0; i < Pickups.Count; i++)
+                {
+                    var pk = Pickups[i];
+                    if (pk && pk.Available && pk.gameObject.activeSelf)
+                        pk.TryCollectStep(this);
+                }
+            }
+
+            switch (Mode)
+            {
+                case LevelMode.TransitionToFlight:
+                case LevelMode.TransitionToFoot:
+                    TickTransition(dt);
+                    break;
+                case LevelMode.Flight:
+                    TickFlightScroll(dt);
+                    break;
+                case LevelMode.OnFoot:
+                    CheckChamberGate();
+                    break;
+            }
+
+            // In local singleplayer: if the active hero falls while their partner is STILL ALIVE, seamlessly hand control
+            // to the surviving partner so the level keeps advancing without resetting to the checkpoint!
+            if (!IsOnlineSession && Mode != LevelMode.Defeat && Mode != LevelMode.Victory)
+            {
+                var cur = heroes[ActiveLocalHero];
+                int otherIdx = 1 - ActiveLocalHero;
+                var other = (otherIdx >= 0 && otherIdx < heroes.Length) ? heroes[otherIdx] : null;
+                if (cur && cur.IsDown && other && !other.IsDown)
+                {
+                    ActiveLocalHero = otherIdx;
+                    localAimDeg = other.AimAngleDeg;
+                    // If the surviving partner was left far behind on foot, bring them smoothly near the battle so the player doesn't lose progress!
+                    if (Mode == LevelMode.OnFoot && Vector3.Distance(other.transform.position, cur.transform.position) > 12f)
+                    {
+                        Vector3 safePos = FindSafeRevivePos(cur.transform.position);
+                        other.ReviveAt(safePos, other.health, 1.5f, flying: false);
+                    }
+                    else
+                    {
+                        other.GrantInvulnerability(1.2f);
+                    }
+                    SetNotice($"¡{cur.DisplayName} cayó! Continúas con {other.DisplayName}", 3.2f);
+                }
+            }
+
+            // ONLY reset to checkpoint / deduct team life when BOTH heroes are completely down!
+            bool teamWiped = heroes.Length > 0 && heroes.All(h => !h || h.IsDown);
+
+            if (Mode != LevelMode.Defeat && Mode != LevelMode.Victory && defeatResetTimer <= 0f && teamWiped)
+                HandleTeamDefeat();
+
+            if (defeatResetTimer > 0f)
+            {
+                defeatResetTimer -= dt;
+                if (defeatResetTimer <= 0f)
+                    RespawnAtCheckpoint();
+            }
+
+            if (noticeUntil > 0f && Time.time > noticeUntil)
+                noticeUntil = 0f;
+        }
+
+        void TickTransition(float dt)
+        {
+            transitionTimer -= dt;
+            float t = 1f - Mathf.Clamp01(transitionTimer / Mathf.Max(0.1f, config.modeTransitionDuration));
+            for (int i = 0; i < heroes.Length; i++)
+            {
+                var h = heroes[i];
+                if (!h) continue;
+                Vector3 slot = transitionTarget == LevelMode.Flight
+                    ? new Vector3(FlightStartX - 3.5f + i * 2.2f, FlightBaseY + (i == 0 ? 1.2f : -1.2f), 0f)
+                    : ComputeSafeLandingSlot(transitionAnchor, i);
+                if (!h.IsDown)
+                    h.MoveDuringTransition(slot, t);
+            }
+
+            if (transitionTimer <= 0f)
+            {
+                Mode = transitionTarget;
+                bool flying = Mode == LevelMode.Flight;
+                for (int i = 0; i < heroes.Length; i++)
+                {
+                    var h = heroes[i];
+                    if (!h) continue;
+                    if (!flying && !h.IsDown)
+                    {
+                        Vector3 groundSlot = ComputeSafeLandingSlot(transitionAnchor, i);
+                        h.LandOnGroundAt(groundSlot);
+                    }
+                    else
+                    {
+                        h.SetFlightMode(flying);
+                    }
+                }
+                IgnoreHeroToHeroCollisions();
+
+                if (flying)
+                {
+                    ScrollX = FlightStartX;
+                    SetNotice("MODO VUELO 360° SCI-FI · Ratón (o J/L) apunta · Clic/F dispara · C combinada", 5.5f);
+                }
+                else
+                {
+                    SetNotice("CÁMARA DE LA FORTALEZA · Combate a pie, agacharse (S) y escaleras (W/S)", 5.5f);
+                }
+            }
+        }
+
+        Vector3 ComputeSafeLandingSlot(Vector3 anchor, int heroIndex)
+        {
+            float targetX = anchor.x + (heroIndex == 0 ? 1.5f : 3.1f);
+            float groundY = anchor.y;
+            if (Physics.Raycast(new Vector3(targetX, anchor.y + 3.0f, 0f), Vector3.down, out var hit, 8f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (!hit.collider.GetComponentInParent<ShootEmUpHero>() && !hit.collider.GetComponentInParent<ShootEmUpEnemy>())
+                    groundY = hit.point.y;
+            }
+            return new Vector3(targetX, groundY + 0.04f, 0f);
+        }
+
+        void UpdateChamberEntryWallCollision()
+        {
+            if (!chamberEntryWallCollider) return;
+            if (Mode == LevelMode.Flight || Mode == LevelMode.TransitionToFoot || Mode == LevelMode.TransitionToFlight)
+            {
+                chamberEntryWallCollider.enabled = false;
+                return;
+            }
+            bool allInside = true;
+            foreach (var h in heroes)
+            {
+                if (!h || h.IsDown) continue;
+                if (h.transform.position.x < 227.5f) { allInside = false; break; }
+            }
+            chamberEntryWallCollider.enabled = Mode == LevelMode.OnFoot && allInside;
+        }
+
+        public void IgnoreHeroToHeroCollisions()
+        {
+            if (heroes == null || heroes.Length < 2) return;
+            for (int i = 0; i < heroes.Length; i++)
+            {
+                if (!heroes[i]) continue;
+                var colsA = heroes[i].GetComponentsInChildren<Collider>(true);
+                for (int j = i + 1; j < heroes.Length; j++)
+                {
+                    if (!heroes[j]) continue;
+                    var colsB = heroes[j].GetComponentsInChildren<Collider>(true);
+                    foreach (var ca in colsA)
+                    {
+                        if (!ca) continue;
+                        foreach (var cb in colsB)
+                            if (cb && ca != cb) Physics.IgnoreCollision(ca, cb, true);
+                    }
+                }
+            }
+        }
+
+        ShootEmUpEnemy FindUpcomingCorridorBoss()
+        {
+            for (int i = 0; i < Enemies.Count; i++)
+            {
+                var e = Enemies[i];
+                if (!e || !e.IsBoss || !e.Alive) continue;
+                float bx = e.SpawnPos.x;
+                if (bx >= FlightStartX - 15f && bx <= FlightEndX + 25f)
+                    return e;
+            }
+            return null;
+        }
+
+        void ClearNonBossEnemiesForBossArena(float arenaCenterX)
+        {
+            for (int i = 0; i < Enemies.Count; i++)
+            {
+                var e = Enemies[i];
+                if (!e || e.IsBoss || !e.gameObject.activeSelf) continue;
+                if (Mathf.Abs(e.transform.position.x - arenaCenterX) < 42f || Mathf.Abs(e.SpawnPos.x - arenaCenterX) < 42f)
+                    e.gameObject.SetActive(false);
+            }
+            for (int i = ActiveProjectiles.Count - 1; i >= 0; i--)
+            {
+                var p = ActiveProjectiles[i];
+                if (p && !p.fromPlayer) Destroy(p.gameObject);
+            }
+        }
+
+        void TickFlightScroll(float dt)
+        {
+            // Checkpoint 2 entering Double-Front Defense Trench (X = 468)
+            if (!midAirCheckpointSaved && ScrollX >= 468f && FlightEndX >= 600f)
+            {
+                midAirCheckpointSaved = true;
+                CheckpointPos = new Vector3(470f, FlightBaseY, 0f);
+                CheckpointMode = LevelMode.Flight;
+                FlightStartX = 470f;
+                SetNotice("Checkpoint aéreo activado · ¡Trinchera de Doble Frente hacia el Reactor!", 3.8f);
+            }
+
+            if (explosionHoldTimer > 0f)
+                explosionHoldTimer = Mathf.Max(0f, explosionHoldTimer - dt);
+
+            var corridorBoss = FindUpcomingCorridorBoss();
+            if (corridorBoss != null)
+            {
+                // Lock camera STRICTLY at the dedicated Boss Arena X so the boss stays 100% framed in the viewport until defeated!
+                float lockOffset = corridorBoss.kind == EnemyKind.DragonBoss ? 7.5f : 6.5f;
+                float bossLockX = corridorBoss.SpawnPos.x - lockOffset;
+
+                if (ScrollX >= bossLockX - 0.5f)
+                {
+                    ScrollX = Mathf.Min(bossLockX, ScrollX + config.scrollSpeed * dt);
+                    if (!BossEncounterLocked || ActiveBoss != corridorBoss)
+                    {
+                        BossEncounterLocked = true;
+                        ActiveBoss = corridorBoss;
+                        BossAlertLeft = 3.6f;
+                        corridorBoss.ForceActivateBoss();
+                        ClearNonBossEnemiesForBossArena(bossLockX);
+
+                        string alertMsg = corridorBoss.kind == EnemyKind.DragonBoss
+                            ? "¡JEFE FINAL! DRAGÓN CYBER-FORTALEZA — ¡DERRÓTALO PARA LIBERAR LA FORTALEZA!"
+                            : "¡ALERTA DE JEFE! REACTOR DE LA FORTALEZA — ¡DESTRUYE EL NÚCLEO PARA AVANZAR!";
+                        SetNotice(alertMsg, 4.5f);
+                    }
+                    return; // Camera stays strictly locked on the Boss Arena until the Boss is defeated!
+                }
+            }
+
+            if (BossEncounterLocked && (!ActiveBoss || !ActiveBoss.Alive))
+            {
+                BossEncounterLocked = false;
+                ActiveBoss = null;
+            }
+
+            if (explosionHoldTimer <= 0f)
+                ScrollX = Mathf.Min(FlightEndX, ScrollX + config.scrollSpeed * dt);
+
+            if (ScrollX >= FlightEndX - 0.2f && corridorBoss == null && explosionHoldTimer <= 0f)
+            {
+                var gate = ModeGates.FirstOrDefault(g => g && g.kind == ModeGateKind.LandingZone && Mathf.Abs(g.transform.position.x - FlightEndX) < 18f);
+                if (gate)
+                    BeginTransitionToFoot(gate.transform.position, gate.setsCheckpoint);
+                else if (FlightEndX >= 800f)
+                    TriggerVictory();
+                else
+                    BeginTransitionToFoot(new Vector3(FlightEndX, 0.05f, 0f), true);
+            }
+        }
+
+        public void OnFortressCoreDestroyed(Vector3 corePos)
+        {
+            BossEncounterLocked = false;
+            ActiveBoss = null;
+            BossAlertLeft = 0f;
+            explosionHoldTimer = 2.75f;
+            SetNotice("¡NÚCLEO DESTRUIDO! Sobrecarga del reactor — avanza al puente final", 3.6f);
+            ShootEmUpCoreExplosion.Spawn(corePos, 7.2f, new Color(1.0f, 0.30f, 0.50f), 2.65f, () =>
+            {
+                explosionHoldTimer = 0f;
+            });
+        }
+
+        public void OnDragonBossDefeated(Vector3 dragonPos)
+        {
+            BossEncounterLocked = false;
+            ActiveBoss = null;
+            BossAlertLeft = 0f;
+            explosionHoldTimer = 3.2f;
+            SetNotice("¡DRAGÓN CYBER-FORTALEZA DERROTADO!", 4.5f);
+            ShootEmUpCoreExplosion.Spawn(dragonPos, 9.2f, new Color(1.0f, 0.58f, 0.15f), 3.0f, () =>
+            {
+                explosionHoldTimer = 0f;
+                TriggerVictory();
+            });
+        }
+
+        public void NotifyRearAmbush()
+        {
+            if (Time.time - lastRearAlertAt < 5.5f) return;
+            lastRearAlertAt = Time.time;
+            SetNotice("¡ALERTA RETAGUARDIA! Enemigos atacando por detrás — gira 180°/360°", 3.6f);
+        }
+
+        float lastGateHintAt = -10f;
+        void CheckChamberGate()
+        {
+            if (!chamberGate || !chamberGate.gameObject.activeSelf)
+            {
+                RemainingChamberEnemies = 0;
+                ChamberGateHint = "";
+                return;
+            }
+
+            int p1 = 0, p2 = 0, p3 = 0;
+            foreach (var e in Enemies)
+            {
+                if (!e || !e.Alive || !e.inClosedChamber) continue;
+                float ex = e.SpawnPos.x;
+                if (ex < 225f || ex > 318f) continue; // Ignore bridge turrets outside the closed chamber!
+                float y = e.transform.position.y;
+                if (y < 2.8f) p1++;
+                else if (y < 6.4f) p2++;
+                else p3++;
+            }
+
+            RemainingChamberEnemies = p1 + p2 + p3;
+            if (RemainingChamberEnemies <= 0)
+            {
+                chamberGate.gameObject.SetActive(false);
+                ChamberGateHint = "";
+                SetNotice("¡COMPUERTA ABIERTA! Avanza al Punto de Vuelo 02", 5.0f);
+                return;
+            }
+
+            var floors = new List<string>(3);
+            if (p1 > 0) floors.Add($"Piso 1 ({p1})");
+            if (p2 > 0) floors.Add($"Piso 2 ({p2})");
+            if (p3 > 0) floors.Add($"Piso 3 ({p3})");
+            ChamberGateHint = $"COMPUERTA CERRADA · Elimina {RemainingChamberEnemies} enemigo{(RemainingChamberEnemies == 1 ? "" : "s")}: {string.Join(" · ", floors)} (usa escaleras W/S)";
+
+            if (Time.time - lastGateHintAt >= 2.2f)
+            {
+                foreach (var h in heroes)
+                {
+                    if (!h || h.IsDown) continue;
+                    if (Mathf.Abs(h.transform.position.x - chamberGate.position.x) < 5.0f)
+                    {
+                        lastGateHintAt = Time.time;
+                        SetNotice(ChamberGateHint, 3.2f);
+                        break;
+                    }
+                }
+            }
+        }
+
+        public void BeginTransitionToFlight(float startX, float endX, float baseY)
+        {
+            if (Mode == LevelMode.Flight || Mode == LevelMode.TransitionToFlight) return;
+            BossEncounterLocked = false;
+            ActiveBoss = null;
+            BossAlertLeft = 0f;
+            FlightStartX = startX;
+            FlightEndX = endX;
+            FlightBaseY = baseY;
+            ScrollX = startX;
+            transitionTarget = LevelMode.Flight;
+            transitionTimer = config.modeTransitionDuration;
+            Mode = LevelMode.TransitionToFlight;
+            foreach (var h in heroes)
+                if (h) h.PrepareTransition();
+            SetNotice("¡Activando vuelo 360°! Propulsores y alas listos...", config.modeTransitionDuration + 0.3f);
+        }
+
+        public void BeginTransitionToFoot(Vector3 landingPoint, bool saveCheckpoint)
+        {
+            if (Mode == LevelMode.OnFoot || Mode == LevelMode.TransitionToFoot) return;
+            BossEncounterLocked = false;
+            ActiveBoss = null;
+            BossAlertLeft = 0f;
+            transitionAnchor = landingPoint;
+            transitionTarget = LevelMode.OnFoot;
+            transitionTimer = config.modeTransitionDuration;
+            Mode = LevelMode.TransitionToFoot;
+            if (chamberEntryWallCollider) chamberEntryWallCollider.enabled = false;
+            if (saveCheckpoint)
+            {
+                CheckpointPos = new Vector3(landingPoint.x + 2.2f, landingPoint.y + 0.1f, 0f);
+                CheckpointMode = LevelMode.OnFoot;
+            }
+            foreach (var h in heroes)
+                if (h) h.PrepareTransition();
+            SetNotice("Aterrizando en zona segura · Checkpoint activado", 3.5f);
+        }
+
+        public void TriggerVictory()
+        {
+            if (Mode == LevelMode.Victory) return;
+            Mode = LevelMode.Victory;
+            foreach (var h in heroes)
+            {
+                if (!h) continue;
+                h.SetFlightMode(false);
+                h.RestoreFullHealth();
+            }
+            SetNotice("¡NIVEL 3 COMPLETADO! Fortaleza Sci-Fi liberada", 10f);
+        }
+
+        public bool RequestCombinedAbility(int heroIndex, bool localSinglePlayerShortcut = false)
+        {
+            if (ComboActive || ComboCooldownLeft > 0f)
+            {
+                SetNotice($"Habilidad combinada en recuperación ({ComboCooldownLeft:F0}s)", 1.8f);
+                return false;
+            }
+
+            if (heroes.Any(h => !h || h.IsDown))
+            {
+                SetNotice("Ambos héroes deben estar activos para la habilidad combinada", 2.2f);
+                return false;
+            }
+
+            if (localSinglePlayerShortcut || (comboRequester >= 0 && comboRequester != heroIndex && Time.time - comboPendingAt <= config.comboRequestWindow))
+            {
+                comboRequester = -1;
+                ComboActiveLeft = config.comboDuration;
+                ComboCooldownLeft = config.comboCooldown;
+                foreach (var h in heroes)
+                    if (h) h.GrantInvulnerability(1.2f);
+                SetNotice("¡HABILIDAD COMBINADA ACTIVA! Sobrecarga cooperativa (5 s)", 4.5f);
+                return true;
+            }
+
+            comboRequester = heroIndex;
+            comboPendingAt = Time.time;
+            SetNotice("Solicitud de habilidad combinada — esperando compañero (2 s)...", 2.1f);
+            return false;
+        }
+
+        public bool CollectHealth(ShootEmUpHero collector)
+        {
+            if (!collector || collector.IsDown) return false;
+
+            // Health potions ONLY heal the hero who picks them up (never revive a downed partner!).
+            if (collector.health < config.maxHealth)
+            {
+                collector.Heal(config.healAmount);
+                SetNotice($"¡{collector.DisplayName} recuperó +{config.healAmount} HP ({collector.health}/{config.maxHealth})!", 2.2f);
+                return true;
+            }
+
+            // Even at 100/100 HP, collect the potion cleanly with a score/armor bonus so it never stays stuck!
+            AddScore(150);
+            collector.GrantInvulnerability(2.0f);
+            if (collector.IsValkyrie && collector.armor < config.maxValkyrieArmor)
+            {
+                collector.AddArmor(15);
+                SetNotice("¡Poción recogida! Salud al máximo · +15 armadura y +150 pts", 2.4f);
+            }
+            else
+            {
+                SetNotice("¡Poción recogida! Salud al máximo · +150 pts", 2.4f);
+            }
+            return true;
+        }
+
+        public bool CollectExtraLife(string uniqueId, ShootEmUpHero collector = null, string customNotice = null)
+        {
+            if (collectedExtraLives.Contains(uniqueId)) return false;
+            collectedExtraLives.Add(uniqueId);
+            if (TeamLives < config.maxTeamLives)
+            {
+                TeamLives++;
+                SetNotice(string.IsNullOrEmpty(customNotice) ? $"¡Vida extra del equipo! ({TeamLives} vidas)" : customNotice, 2.8f);
+            }
+            else
+            {
+                AddScore(500);
+                foreach (var h in heroes)
+                    if (h && !h.IsDown) h.Heal(35);
+                SetNotice("¡Vidas al máximo! +500 pts y +35 HP al equipo", 2.8f);
+            }
+            return true;
+        }
+
+        public void AddStar()
+        {
+            Stars++;
+            Score += 100;
+            if (Stars % 100 == 0 && TeamLives < config.maxTeamLives)
+            {
+                TeamLives++;
+                SetNotice("¡100 estrellas! +1 vida para el equipo", 3f);
+            }
+        }
+
+        public void AddScore(int points) => Score += points;
+
+        void HandleTeamDefeat()
+        {
+            if (defeatResetTimer > 0f || Mode == LevelMode.Defeat) return;
+            foreach (var p in FindObjectsByType<ShootEmUpProjectile>(FindObjectsInactive.Include))
+                Destroy(p.gameObject);
+
+            TeamLives = Mathf.Max(0, TeamLives - 1);
+            if (TeamLives > 0)
+            {
+                SetNotice($"Caíste en combate · Reapareciendo en checkpoint ({TeamLives} vidas restantes)...", 2.2f);
+                defeatResetTimer = 2.15f;
+            }
+            else
+            {
+                Mode = LevelMode.Defeat;
+                SetNotice("DERROTA · Sin vidas del equipo — Pulsa R para reiniciar el nivel", 20f);
+            }
+        }
+
+        public void RespawnAtCheckpoint()
+        {
+            defeatResetTimer = 0f;
+            explosionHoldTimer = 0f;
+            BossEncounterLocked = false;
+            ActiveBoss = null;
+            BossAlertLeft = 0f;
+            Mode = CheckpointMode;
+            if (Mode == LevelMode.Flight) ScrollX = FlightStartX;
+
+            for (int i = 0; i < heroes.Length; i++)
+            {
+                var h = heroes[i];
+                if (!h) continue;
+                Vector3 spawn = CheckpointPos + new Vector3(i == 0 ? -1.2f : 1.2f, 0.15f, 0f);
+                h.ReviveAt(spawn, config.maxHealth, config.respawnProtectionSeconds, Mode == LevelMode.Flight);
+            }
+            IgnoreHeroToHeroCollisions();
+
+            foreach (var p in FindObjectsByType<ShootEmUpProjectile>(FindObjectsInactive.Include))
+                Destroy(p.gameObject);
+
+            foreach (var e in Enemies)
+                if (e && e.transform.position.x >= CheckpointPos.x - 10f) e.ResetEnemy();
+
+            foreach (var pk in Pickups)
+                if (pk && pk.transform.position.x >= CheckpointPos.x - 10f && !collectedExtraLives.Contains(pk.uniqueId))
+                    pk.ResetPickup();
+
+            // Re-arm any flight/exit portals ahead of the checkpoint so dying after a portal never soft-locks re-entry!
+            foreach (var g in ModeGates)
+                if (g && g.transform.position.x >= CheckpointPos.x - 2f)
+                    g.ResetGate();
+
+            if (chamberGate && CheckpointPos.x < chamberGate.position.x)
+                chamberGate.gameObject.SetActive(true);
+
+            SetNotice("Reiniciado desde el último checkpoint", 3f);
+        }
+
+        public void RestartFromBeginning()
+        {
+            TeamLives = config.initialTeamLives;
+            Stars = 0;
+            Score = 0;
+            collectedExtraLives.Clear();
+            midAirCheckpointSaved = false;
+            ComboActiveLeft = 0f;
+            ComboCooldownLeft = 0f;
+            CheckpointPos = new Vector3(3f, 0.2f, 0f);
+            CheckpointMode = LevelMode.OnFoot;
+            foreach (var g in ModeGates) if (g) g.ResetGate();
+            RespawnAtCheckpoint();
+        }
+
+        public void JumpToSection(int sectionIndex)
+        {
+            if (externalClientMode) return;
+            defeatResetTimer = 0f;
+            explosionHoldTimer = 0f;
+            BossEncounterLocked = false;
+            ActiveBoss = null;
+            BossAlertLeft = 0f;
+
+            foreach (var p in FindObjectsByType<ShootEmUpProjectile>(FindObjectsInactive.Include))
+                Destroy(p.gameObject);
+            foreach (var g in ModeGates)
+                if (g) g.ResetGate();
+
+            if (sectionIndex == 0)
+            {
+                CheckpointPos = new Vector3(3f, 0.2f, 0f);
+                CheckpointMode = LevelMode.OnFoot;
+                RespawnAtCheckpoint();
+            }
+            else if (sectionIndex == 1)
+            {
+                Mode = LevelMode.OnFoot;
+                BeginTransitionToFlight(48f, 228f, 5.4f);
+            }
+            else if (sectionIndex == 2)
+            {
+                CheckpointPos = new Vector3(233f, 0.2f, 0f);
+                CheckpointMode = LevelMode.OnFoot;
+                RespawnAtCheckpoint();
+            }
+            else if (sectionIndex == 3)
+            {
+                Mode = LevelMode.OnFoot;
+                BeginTransitionToFlight(320f, 634f, 5.4f);
+            }
+            else if (sectionIndex == 4)
+            {
+                Mode = LevelMode.OnFoot;
+                BeginTransitionToFlight(470f, 634f, 5.4f);
+            }
+            else if (sectionIndex == 5)
+            {
+                Mode = LevelMode.OnFoot;
+                BeginTransitionToFlight(580f, 634f, 5.4f);
+            }
+            else if (sectionIndex == 6)
+            {
+                CheckpointPos = new Vector3(640f, 0.2f, 0f);
+                CheckpointMode = LevelMode.OnFoot;
+                RespawnAtCheckpoint();
+            }
+            else if (sectionIndex == 7)
+            {
+                Mode = LevelMode.OnFoot;
+                BeginTransitionToFlight(720f, 836f, 5.6f);
+            }
+        }
+
+        Vector3 FindSafeRevivePos(Vector3 near)
+        {
+            if (Mode == LevelMode.Flight)
+                return ClampToFlightViewport(near + new Vector3(-1.2f, 0.8f, 0f));
+            return new Vector3(near.x - 1f, Mathf.Max(0.2f, near.y + 0.1f), 0f);
+        }
+
+        public Vector3 ClampToFlightViewport(Vector3 pos)
+        {
+            float minX = ScrollX - config.viewportHalfWidth + 1.0f;
+            float maxX = ScrollX + config.viewportHalfWidth - 1.2f;
+            float minY = FlightBaseY - config.viewportHalfHeight + 0.8f;
+            float maxY = FlightBaseY + config.viewportHalfHeight - 0.8f;
+            pos.x = Mathf.Clamp(pos.x, minX, maxX);
+            pos.y = Mathf.Clamp(pos.y, minY, maxY);
+            pos.z = 0f;
+            return pos;
+        }
+
+        public void SetNotice(string msg, float duration = 3f)
+        {
+            Notice = msg;
+            noticeUntil = Time.time + duration;
+        }
+    }
+}

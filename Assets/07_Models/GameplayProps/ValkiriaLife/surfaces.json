@@ -1,0 +1,16 @@
+{
+  "surfaces": [
+    {
+      "name": "ValkiriaLife_Mat",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.35,
+      "base": "ValkiriaLife_base.png",
+      "normal": "ValkiriaLife_normal.png"
+    }
+  ]
+}

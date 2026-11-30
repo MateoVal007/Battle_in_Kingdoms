@@ -10,6 +10,8 @@ public sealed class VillageMageVisual : MonoBehaviour
     Renderer[] skins;
     MaterialPropertyBlock tint;
     bool tinted;
+    bool wasDown;
+    VillageRastanDeathEffect rastanDeath;
 
     internal void Present(VillageHero hero)
     {
@@ -22,7 +24,7 @@ public sealed class VillageMageVisual : MonoBehaviour
         bool attacking = !hero.IsDown && hero.PresentationAttackAge < .36f;
 
         string clip;
-        if (hero.IsDown) clip = "CrouchIdle";
+        if (hero.IsDown) clip = "Idle";
         else if (attacking) clip = airborne ? "AirCast" : hero.crouching ? "CrouchCast" : "Cast";
         else if (airborne) clip = "Jump";
         else if (Time.time < landUntil) clip = "Land";
@@ -35,21 +37,41 @@ public sealed class VillageMageVisual : MonoBehaviour
         }
         else clip = hero.PresentationSpeed > .1f ? "Walk" : "Idle";
 
-        if (state != clip || (attacking && newAttack))
+        // Classic Rastan golden fire-pillar death disintegration for Mage — restore bones BEFORE Animator on revive!
+        if (!rastanDeath)
         {
-            if (state == null) animator.Play(clip, 0, 0);
-            else animator.CrossFadeInFixedTime(clip, attacking ? .04f : .065f, 0, 0);
-            state = clip;
+            rastanDeath = GetComponent<VillageRastanDeathEffect>();
+            if (!rastanDeath) rastanDeath = gameObject.AddComponent<VillageRastanDeathEffect>();
         }
+        bool revived = wasDown && !hero.IsDown;
+        if (!hero.IsDown)
+            rastanDeath.SyncState(false, animator ? animator.transform : transform, VillageRastanDeathEffect.Variant.Mage);
+        if (revived) state = null;
+        wasDown = hero.IsDown;
 
-        bool flash = hero.RecoveryRemaining > 0 && Mathf.FloorToInt(Time.time * 12) % 2 == 0;
-        if (flash || hero.IsDown || tinted)
+        if (animator)
+        {
+            animator.speed = hero.IsDown ? 0f : 1f;
+            if (state != clip || (attacking && newAttack))
+            {
+                if (state == null) animator.Play(clip, 0, 0);
+                else animator.CrossFadeInFixedTime(clip, attacking ? .04f : .065f, 0, 0);
+                animator.Update(0f);
+                state = clip;
+            }
+        }
+        if (hero.IsDown)
+            rastanDeath.SyncState(true, animator ? animator.transform : transform, VillageRastanDeathEffect.Variant.Mage);
+
+        bool reviving = rastanDeath && rastanDeath.IsReviving;
+        bool flash = !hero.IsDown && !reviving && hero.RecoveryRemaining > 0 && Mathf.FloorToInt(Time.time * 12) % 2 == 0;
+        if (flash || (tinted && !hero.IsDown))
         {
             skins ??= GetComponentsInChildren<Renderer>(true);
             tint ??= new MaterialPropertyBlock();
-            tint.SetColor("_BaseColor", hero.IsDown ? Color.gray : flash ? new Color(1, .55f, .5f) : Color.white);
-            foreach (var skin in skins) skin.SetPropertyBlock(tint);
+            tint.SetColor("_BaseColor", flash ? new Color(1, .55f, .5f) : Color.white);
+            foreach (var skin in skins) if (skin) skin.SetPropertyBlock(flash ? tint : null);
         }
-        tinted = flash || hero.IsDown;
+        tinted = flash;
     }
 }

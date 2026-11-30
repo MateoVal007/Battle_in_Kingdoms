@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Kingdoms.Menu;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.InputSystem;
@@ -45,6 +46,8 @@ namespace Kingdoms.Survival
         float nextSpawn, pickupClock;
         int entranceIndex;
         public const float DefeatRestartSeconds=3;
+        public const float VictoryAdvanceSeconds=4.5f;
+        bool level3AdvanceRequested;
         public bool TeamWiped=>heroes!=null&&heroes.Length==2&&heroes.All(h=>h&&h.Down);
         public bool CheckDefeat()
         {
@@ -105,7 +108,14 @@ namespace Kingdoms.Survival
             foreach(var p in pickups)p.arena=this;
             CreateBonusStarPool();countdown=restSeconds;
         }
-        void Start(){foreach(var h in heroes)h.Initialize();input=new SurvivalInputReader(this);RefreshSuppliesForRound(SupplyRound);}
+        void Start()
+        {
+            foreach(var h in heroes)h.Initialize();
+            if(BattleMatchConfig.LaunchedFromMenu&&!BattleMatchConfig.IsOnline)
+                activeHero=Mathf.Clamp(BattleMatchConfig.LocalHeroSlot,0,1);
+            input=new SurvivalInputReader(this);
+            RefreshSuppliesForRound(SupplyRound);
+        }
         void OnDestroy(){input?.Dispose();if(navInstance.valid)navInstance.Remove();if(Instance==this)Instance=null;}
         public void SwitchLocalHero()
         {
@@ -115,7 +125,11 @@ namespace Kingdoms.Survival
         void Update()
         {
             bool connected=SurvivalSession.Instance&&SurvivalSession.Instance.Connected;
-            if(connected)activeHero=SurvivalSession.Instance.IsHost?0:1;
+            if(connected)
+            {
+                int hostSlot=BattleMatchConfig.LaunchedFromMenu?Mathf.Clamp(BattleMatchConfig.HostHeroSlot,0,1):0;
+                activeHero=SurvivalSession.Instance.IsHost?hostSlot:(1-hostSlot);
+            }
             if(input!=null)commands[activeHero]=input.Read(commands[activeHero],sharedCamera.GetComponent<Camera>());
             if(!Running)
             {
@@ -129,6 +143,20 @@ namespace Kingdoms.Survival
             // Latch a team wipe before processing T, so spare lives cannot undo the defeat.
             if(phase==ArenaPhase.Defeat)
             {countdown=Mathf.Max(0,countdown-dt);if(countdown<=0)RestartArena();return;}
+            if(phase==ArenaPhase.Victory)
+            {
+                countdown=Mathf.Max(0,countdown-dt);
+                notice=$"¡JEFE DERROTADO! Pasando al Nivel 3 en {Mathf.CeilToInt(Mathf.Max(0.1f,countdown))} s...";
+                if(countdown<=0&&!level3AdvanceRequested&&!SurvivalNetworkProbe.Instance)
+                {
+                    level3AdvanceRequested=true;
+                    bool isOnline=SurvivalSession.Instance&&SurvivalSession.Instance.Connected;
+                    bool isHost=!isOnline||SurvivalSession.Instance.IsHost;
+                    string roomCode=isOnline?SurvivalSession.Instance.room:BattleMatchConfig.RoomCode;
+                    BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level3_ShootEmUp,isOnline,isHost,roomCode);
+                }
+                return;
+            }
             if(CheckDefeat())return;
             foreach(var h in heroes)h.Tick(commands[h.id],dt);
             if(CheckDefeat()||phase==ArenaPhase.Victory)return;
@@ -203,7 +231,7 @@ namespace Kingdoms.Survival
         {
             foreach(var shot in projectiles.ToArray())if(shot)Destroy(shot.gameObject);projectiles.Clear();
             if(wave==5)
-            {phase=ArenaPhase.Victory;notice="PLAZA DEFENDIDA · cinco hordas superadas · salida abierta";if(exitGate)exitGate.gameObject.SetActive(false);}
+            {phase=ArenaPhase.Victory;countdown=VictoryAdvanceSeconds;level3AdvanceRequested=false;notice="¡JEFE DERROTADO! Pasando al Nivel 3 en 5 s...";if(exitGate)exitGate.gameObject.SetActive(false);}
             else
             {
                 phase=ArenaPhase.Rest;countdown=restSeconds;

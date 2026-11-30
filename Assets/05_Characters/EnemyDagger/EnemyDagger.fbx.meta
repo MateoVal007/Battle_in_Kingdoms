@@ -36,7 +36,7 @@ ModelImporter:
       takeName: EnemyDaggerRig|DaggerFall
       internalID: -3255694769569192175
       firstFrame: 0
-      lastFrame: 39
+      lastFrame: 35
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -65,7 +65,7 @@ ModelImporter:
       takeName: EnemyDaggerRig|DaggerGuard
       internalID: 4782031893375766253
       firstFrame: 0
-      lastFrame: 30
+      lastFrame: 48
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -94,7 +94,7 @@ ModelImporter:
       takeName: EnemyDaggerRig|DaggerHit
       internalID: -721639747495934373
       firstFrame: 0
-      lastFrame: 13
+      lastFrame: 19
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -123,7 +123,7 @@ ModelImporter:
       takeName: EnemyDaggerRig|DaggerImpact
       internalID: -7049094532167206605
       firstFrame: 0
-      lastFrame: 11
+      lastFrame: 17
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -152,7 +152,7 @@ ModelImporter:
       takeName: EnemyDaggerRig|DaggerThrow
       internalID: 4831347935451858180
       firstFrame: 0
-      lastFrame: 21
+      lastFrame: 29
       wrapMode: 0
       orientationOffsetY: 0
       level: 0

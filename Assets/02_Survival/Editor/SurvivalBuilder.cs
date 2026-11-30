@@ -33,17 +33,19 @@ namespace Kingdoms.Survival.Editor
             arena.stone=rock;arena.steel=steel;arena.amber=gold;arena.warning=Mat("Aviso",new Color(1,.32f,.08f));
             arena.basicSpell=Mat("Magia normal",new Color(.68f,.22f,1));arena.basicSpell.EnableKeyword("_EMISSION");arena.basicSpell.SetColor("_EmissionColor",new Color(.7f,.2f,1)*2);
             arena.protection=AssetDatabase.LoadAssetAtPath<Material>("Assets/03_Materials/Village_ProtectionField.mat");
-            geometry=new GameObject("Geometría jugable · plaza y primer piso").transform;
-            artRoot=new GameObject("Ambiente · pueblo fortificado").transform;
-            Box("Terreno exterior",new Vector3(0,-.7f,-12),new Vector3(120,.5f,120),green,false);
-            Box("Cimiento de las casas",new Vector3(0,1.7f,26),new Vector3(62,3.8f,12),rock,false);
+            geometry=new GameObject("Geometría jugable · salón cerrado y galerías").transform;
+            artRoot=new GameObject("Ambiente · gran salón medieval cerrado").transform;
             Box("Suelo de la plaza",new Vector3(0,-.3f,-17),new Vector3(60,.6f,74),floor,true);
             Box("Base maciza de la terraza",new Vector3(0,2,16),new Vector3(60,4,8),rock,true);
             Box("Piso superior",new Vector3(0,4.025f,16),new Vector3(60,.05f,8),floor,false);
-            Box("Muralla oeste",new Vector3(-30.5f,1.3f,-17),new Vector3(1,2.6f,75),rock,true);
-            Box("Muralla este",new Vector3(30.5f,1.3f,-17),new Vector3(1,2.6f,75),rock,true);
-            Box("Muralla norte",new Vector3(0,5.2f,20.5f),new Vector3(62,2.4f,1),rock,true);
-            Box("Límite sur lejano",new Vector3(0,2.5f,-55),new Vector3(62,5,1),rock,true).GetComponent<Renderer>().enabled=false;
+            // Tall enclosed medieval fortress hall collision walls (24m high on all 4 sides -> rendered by 3D grey fortress stone WallsGLB!)
+            Box("Muralla oeste",new Vector3(-30.5f,12f,-17.5f),new Vector3(1.2f,24.5f,78),rock,true).GetComponent<Renderer>().enabled=false;
+            Box("Muralla este",new Vector3(30.5f,12f,-17.5f),new Vector3(1.2f,24.5f,78),rock,true).GetComponent<Renderer>().enabled=false;
+            Box("Muralla norte",new Vector3(0,14f,20.5f),new Vector3(62.5f,20.5f,1.2f),rock,true).GetComponent<Renderer>().enabled=false;
+            Box("Muralla sur interior",new Vector3(0,12f,-56f),new Vector3(62.5f,24.5f,1.2f),rock,true).GetComponent<Renderer>().enabled=false;
+            // Solid enclosed castle roof/ceiling at Y = 24.2m (camera stays clamped <= 21.5m so ceiling frames the hall!)
+            var ceilingMat=Mat("TechoSalón",new Color(.18f,.16f,.15f));
+            Box("Techo del gran salón",new Vector3(0,24.5f,-17.5f),new Vector3(63f,1f,79f),ceilingMat,false);
             Stairs(-18);Stairs(18);SideFloors();
             foreach(float x in new[]{-23f,-14,-6,6,14,23})
             {
@@ -80,15 +82,14 @@ namespace Kingdoms.Survival.Editor
                 var h=go.AddComponent<SurvivalHero>();h.id=i;h.arena=arena;arena.heroes[i]=h;
                 Circle(i==0?"Marca azul":"Marca violeta",go.transform.position+Vector3.up*.035f,.65f,i==0?blue:violet).transform.SetParent(go.transform,true);
             }
-            var camera=new GameObject("Cámara compartida · encuadre de ambos").AddComponent<Camera>();camera.tag="MainCamera";camera.fieldOfView=48;camera.farClipPlane=300;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.50f,.68f,.78f);camera.gameObject.AddComponent<AudioListener>();
+            var camera=new GameObject("Cámara compartida · encuadre interior").AddComponent<Camera>();camera.tag="MainCamera";camera.fieldOfView=50;camera.farClipPlane=180;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.07f,.06f,.08f);camera.gameObject.AddComponent<AudioListener>();
             var follow=camera.gameObject.AddComponent<SurvivalCamera>();follow.arena=arena;arena.sharedCamera=follow;follow.Fit(1,true);
-            var light=new GameObject("Sol de la plaza").AddComponent<Light>();light.type=LightType.Directional;light.intensity=1.65f;light.shadows=LightShadows.Soft;light.transform.rotation=Quaternion.Euler(48,-32,0);
-            RenderSettings.ambientLight=new Color(.65f,.69f,.74f);RenderSettings.skybox=null;RenderSettings.fog=false;
+            // Warm, well-lit medieval interior hall lighting (bright & clear while staying 100% enclosed!)
+            var light=new GameObject("Luz cenital del salón").AddComponent<Light>();light.type=LightType.Directional;light.color=new Color(1f,.91f,.78f);light.intensity=1.45f;light.shadows=LightShadows.Soft;light.transform.rotation=Quaternion.Euler(62,-25,0);
+            RenderSettings.ambientLight=new Color(.54f,.50f,.45f);RenderSettings.skybox=null;
+            RenderSettings.fog=true;RenderSettings.fogMode=FogMode.ExponentialSquared;RenderSettings.fogColor=new Color(.11f,.09f,.09f);RenderSettings.fogDensity=0.0040f;
             var hud=arena.gameObject.AddComponent<SurvivalHUD>();hud.arena=arena;
             new GameObject("Conexión de supervivencia").AddComponent<SurvivalSession>();
-            var network=new GameObject("Estado compartido de la arena");var networkObject=network.AddComponent<NetworkObject>();network.AddComponent<SurvivalNetworkWorld>();new NetworkObjectBaker().Bake(network);
-            // Fusion ignores scene objects with a zero SortKey. This scene has one replicated world.
-            networkObject.SortKey=0x02000001u;EditorUtility.SetDirty(networkObject);
             var settings=NavMesh.GetSettingsByIndex(0);settings.agentRadius=.43f;settings.agentHeight=1.9f;settings.agentClimb=.35f;settings.agentSlope=45;settings.overrideVoxelSize=true;settings.voxelSize=.12f;
             var data=NavMeshBuilder.BuildNavMeshData(settings,sources,new Bounds(new Vector3(0,3,-17),new Vector3(68,16,84)),Vector3.zero,Quaternion.identity);
             if(!data)throw new Exception("Navigation bake failed");data.name="Plaza abierta · terraza y galerías laterales";
@@ -103,6 +104,13 @@ namespace Kingdoms.Survival.Editor
                 var path=new NavMeshPath();if(!NavMesh.CalculatePath(from,new Vector3(10,4,17),NavMesh.AllAreas,path)||path.status!=NavMeshPathStatus.PathComplete)throw new Exception("Upper floor path disconnected");
             }
             instance.Remove();
+            // Save scene FIRST so scene.path has a registered Unity GUID BEFORE adding/baking Photon Fusion NetworkObject (avoids hash != 0 AssertException!)
+            EditorSceneManager.SaveScene(scene,ScenePath);
+            AssetDatabase.Refresh();
+            scene=EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Single);
+            var network=new GameObject("Estado compartido de la arena");var networkObject=network.AddComponent<NetworkObject>();network.AddComponent<SurvivalNetworkWorld>();
+            new NetworkObjectBaker().Bake(network);
+            networkObject.SortKey=0x02000001u;EditorUtility.SetDirty(networkObject);
             EditorSceneManager.SaveScene(scene,ScenePath);
             if(!EditorBuildSettings.scenes.Any(s=>s.path==ScenePath))EditorBuildSettings.scenes=EditorBuildSettings.scenes.Concat(new[]{new EditorBuildSettingsScene(ScenePath,true)}).ToArray();
             AssetDatabase.SaveAssets();
@@ -160,21 +168,155 @@ namespace Kingdoms.Survival.Editor
             var prefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/07_Models/MedievalModular/Prefabs/"+key+".prefab");if(!prefab)return null;
             var o=(GameObject)PrefabUtility.InstantiatePrefab(prefab,artRoot);o.transform.rotation=Quaternion.Euler(0,yaw,0);var b=Bounds(o);o.transform.localScale=new Vector3(size.x/b.size.x,size.y/b.size.y,size.z/b.size.z);b=Bounds(o);o.transform.position+=bottom-new Vector3(b.center.x,b.min.y,b.center.z);foreach(var c in o.GetComponentsInChildren<Collider>())Object.DestroyImmediate(c);return o;
         }
+        static void DressCastleWalls3D()
+        {
+            const string wf="Assets/07_Models/GameplayProps/CastleWalls/";
+            string brickPath=wf+"CastleWall_Brick.fbx",stonePath=wf+"CastleWall_Stone.fbx";
+            string basePath=wf+"CastleWalls_base.png",normPath=wf+"CastleWalls_normal.png",matPath=wf+"CastleWalls_Mat.mat";
+            if(!File.Exists(brickPath)&&!File.Exists(stonePath))return;
+
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            if(File.Exists(basePath)){var ti=AssetImporter.GetAtPath(basePath) as TextureImporter;if(ti){ti.maxTextureSize=1024;ti.sRGBTexture=true;ti.SaveAndReimport();}}
+            if(File.Exists(normPath)){var ti=AssetImporter.GetAtPath(normPath) as TextureImporter;if(ti){ti.textureType=TextureImporterType.NormalMap;ti.maxTextureSize=1024;ti.SaveAndReimport();}}
+
+            var wallMat=AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if(!wallMat){wallMat=new Material(Shader.Find("Universal Render Pipeline/Lit"));AssetDatabase.CreateAsset(wallMat,matPath);}
+            wallMat.SetColor("_BaseColor",Color.white);wallMat.SetFloat("_Metallic",0.05f);wallMat.SetFloat("_Smoothness",0.22f);wallMat.SetFloat("_Cull",0f);
+            var bTex=AssetDatabase.LoadAssetAtPath<Texture2D>(basePath);if(bTex)wallMat.SetTexture("_BaseMap",bTex);
+            var nTex=AssetDatabase.LoadAssetAtPath<Texture2D>(normPath);if(nTex){wallMat.SetTexture("_BumpMap",nTex);wallMat.EnableKeyword("_NORMALMAP");wallMat.SetFloat("_BumpScale",0.8f);}
+            EditorUtility.SetDirty(wallMat);
+
+            foreach(var p in new[]{brickPath,stonePath})
+            {
+                if(!File.Exists(p))continue;
+                var imp=AssetImporter.GetAtPath(p) as ModelImporter;
+                if(!imp)continue;
+                imp.bakeAxisConversion=true;imp.importAnimation=false;imp.importCameras=false;imp.importLights=false;
+                imp.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material),"CastleWalls_Mat"),wallMat);
+                imp.SaveAndReimport();
+            }
+
+            var stonePrefab=AssetDatabase.LoadAssetAtPath<GameObject>(stonePath);
+            var brickPrefab=AssetDatabase.LoadAssetAtPath<GameObject>(brickPath);
+            var fortressWallPrefab=stonePrefab?stonePrefab:brickPrefab;
+            if(!fortressWallPrefab)return;
+
+            // Measure unrotated local bounds BEFORE rotating so localScale (X=span, Y=height, Z=thickness) is always exact!
+            void PlaceWallSeg(GameObject prefab,string label,Vector3 bottomCenter,float spanLen,float height,float thickness,float yaw)
+            {
+                var o=(GameObject)PrefabUtility.InstantiatePrefab(prefab,artRoot);
+                o.name=label;
+                o.transform.position=Vector3.zero;
+                o.transform.rotation=Quaternion.identity;
+                o.transform.localScale=Vector3.one;
+                var b0=Bounds(o);
+                o.transform.localScale=new Vector3(
+                    spanLen/Mathf.Max(0.01f,b0.size.x),
+                    height/Mathf.Max(0.01f,b0.size.y),
+                    thickness/Mathf.Max(0.01f,b0.size.z));
+                o.transform.rotation=Quaternion.Euler(0f,yaw,0f);
+                var b=Bounds(o);
+                o.transform.position+=bottomCenter-new Vector3(b.center.x,b.min.y,b.center.z);
+                foreach(var c in o.GetComponentsInChildren<Collider>())Object.DestroyImmediate(c);
+                foreach(var r in o.GetComponentsInChildren<Renderer>())r.sharedMaterial=wallMat;
+            }
+
+            // All 4 enclosed perimeter walls lined from floor (Y=0) to ceiling (Y=24.4) with GREY FORTRESS STONE (CastleWall_Stone) in 3 crisp tiers!
+            float[] tierY={0f,8.0f,16.0f};
+            for(int t=0;t<tierY.Length;t++)
+            {
+                float y=tierY[t],h=8.4f;
+                // West & East walls (Z = -56..+20 => 76m, 6 crisp 13.2m fortress stone panels facing inward)
+                for(int i=0;i<6;i++)
+                {
+                    float z=-50f+i*13f;
+                    PlaceWallSeg(fortressWallPrefab,$"Muralla Fortaleza Oeste T{t+1} #{i+1}",new Vector3(-29.5f,y,z),13.4f,h,2.2f,90f);
+                    PlaceWallSeg(fortressWallPrefab,$"Muralla Fortaleza Este T{t+1} #{i+1}",new Vector3(29.5f,y,z),13.4f,h,2.2f,-90f);
+                }
+                // South interior wall (Z = -55.0, X = -30..+30 => 5 panels facing +Z)
+                for(int i=0;i<5;i++)
+                {
+                    float x=-24f+i*12f;
+                    PlaceWallSeg(fortressWallPrefab,$"Muralla Fortaleza Sur T{t+1} #{i+1}",new Vector3(x,y,-55.0f),12.5f,h,2.2f,0f);
+                }
+            }
+
+            // North Fortress Wall behind upper terrace (Z = 19.6, Y = 4..24.4, leaving clean opening at X=0 Y=4..7.2 for Exit Gate!)
+            foreach(float x in new[]{-24f,-12f,12f,24f})
+            {
+                PlaceWallSeg(fortressWallPrefab,$"Muralla Fortaleza Norte T1 {x:F0}",new Vector3(x,4.0f,19.6f),12.5f,7.2f,2.2f,180f);
+                PlaceWallSeg(fortressWallPrefab,$"Muralla Fortaleza Norte T2 {x:F0}",new Vector3(x,10.8f,19.6f),12.5f,7.2f,2.2f,180f);
+                PlaceWallSeg(fortressWallPrefab,$"Muralla Fortaleza Norte T3 {x:F0}",new Vector3(x,17.6f,19.6f),12.5f,7.0f,2.2f,180f);
+            }
+            PlaceWallSeg(fortressWallPrefab,"Muralla Fortaleza Norte Portón T2",new Vector3(0f,7.8f,19.6f),12.5f,8.6f,2.2f,180f);
+            PlaceWallSeg(fortressWallPrefab,"Muralla Fortaleza Norte Portón T3",new Vector3(0f,16.2f,19.6f),12.5f,8.4f,2.2f,180f);
+
+            // North Terrace lower retaining fortress wall (Z = 12.1, Y = 0..4.0) flanking the twin staircases!
+            foreach(float x in new[]{-25.5f,-9.5f,0f,9.5f,25.5f})
+            {
+                float w=Mathf.Abs(x)>20f?9.5f:10.5f;
+                PlaceWallSeg(fortressWallPrefab,$"Muro Terraza Norte {x:F0}",new Vector3(x,0f,12.2f),w,4.1f,1.4f,180f);
+            }
+        }
         static void Dress()
         {
-            PlaceKit("Casas/RH4",new Vector3(-12,4,27),new Vector3(9,9,8),180);
-            PlaceKit("Casas/RH2",new Vector3(12,4,27),new Vector3(9,9,8),180);
-            PlaceKit("Torres/Tower",new Vector3(-35,0,15),new Vector3(6,12,6),0);
-            PlaceKit("Torres/Tower",new Vector3(35,0,15),new Vector3(6,12,6),0);
-            foreach(float x in new[]{-35f,35})foreach(float z in new[]{-36f,-12f,4})
+            // Grand enclosed medieval hall architecture: 3D WallsGLB stone/brick walls on all 4 sides, heavy oak ceiling beams, pilasters, banners, and warm torches!
+            var bannerMat=Mat("EstandarteReal",new Color(.56f,.11f,.12f));
+            var beamMat=Mat("VigaRoble",new Color(.24f,.15f,.09f));
+            var emberMat=Mat("AntorchaFuego",new Color(1f,.58f,.14f));
+            emberMat.EnableKeyword("_EMISSION");emberMat.SetColor("_EmissionColor",new Color(1f,.52f,.10f)*3.2f);
+
+            DressCastleWalls3D();
+
+            // Transverse ceiling oak beams + wall stone pilasters every 12m along the enclosed hall
+            foreach(float z in new[]{-46f,-34f,-22f,-10f,2f,14f})
             {
-                PlaceKit("Terreno/Ground",new Vector3(x,-1.2f,z),new Vector3(7,1.2f,9),0);
-                PlaceKit("Terreno/RockA",new Vector3(x,0,z),new Vector3(3,2.4f,2.5f),25);
+                Box("Viga de techo",new Vector3(0,23.2f,z),new Vector3(61f,1.2f,1.1f),beamMat,false);
+                // Side diagonal timber braces & wall buttress columns
+                foreach(int side in new[]{-1,1})
+                {
+                    Box("Pilastra interior",new Vector3(side*29.6f,12f,z),new Vector3(1.1f,24f,1.4f),rock,false);
+                    var brace=Box("Ménsula de madera",new Vector3(side*27.2f,20.8f,z),new Vector3(5.2f,.7f,.7f),beamMat,false);
+                    brace.transform.rotation=Quaternion.Euler(0,0,side*38f);
+                    // Hanging royal crimson banners on the stone walls
+                    Box("Estandarte mural",new Vector3(side*29.4f,11.5f,z+6f),new Vector3(.12f,5.2f,1.8f),bannerMat,false);
+                }
             }
-            foreach(float x in new[]{-13f,13})foreach(float z in new[]{-34f,10})PlaceKit("Faroles/Lamp",new Vector3(x,0,z),new Vector3(.7f,3.6f,.7f),0);
-            var grass=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/07_Models/NaturalezaModular/Prefabs/Vegetacion/GrassClump1.prefab");
-            if(grass)foreach(float x in new[]{-29.7f,29.7f})for(int i=0;i<6;i++)
-            {var o=(GameObject)PrefabUtility.InstantiatePrefab(grass,artRoot);var b=Bounds(o);o.transform.localScale=Vector3.one*(1.1f/b.size.y);b=Bounds(o);o.transform.position+=new Vector3(x,0,-16+i*4)-new Vector3(b.center.x,b.min.y,b.center.z);}
+
+            // Longitudinal central ridge beams along ceiling
+            foreach(float x in new[]{-15f,0f,15f})
+                Box("Viga longitudinal",new Vector3(x,23.8f,-17.5f),new Vector3(.85f,.9f,77f),beamMat,false);
+
+            // Stone arch frame & banners flanking the North Exit Gate
+            Box("Arco superior portón",new Vector3(0,7.5f,19.7f),new Vector3(6.4f,1.4f,1.2f),rock,false);
+            foreach(int side in new[]{-1,1})
+            {
+                Box("Columna portón",new Vector3(side*2.8f,5.6f,19.7f),new Vector3(1.1f,4.0f,1.2f),rock,false);
+                Box("Estandarte norte",new Vector3(side*9f,12.5f,19.7f),new Vector3(2.2f,6.0f,.15f),bannerMat,false);
+                Box("Estandarte norte ext",new Vector3(side*20f,12.5f,19.7f),new Vector3(2.2f,6.0f,.15f),bannerMat,false);
+            }
+
+            // Warm interior lanterns & glowing torch point lights so the enclosed hall looks dramatic and richly lit!
+            var torchPositions=new[]{
+                new Vector3(-13f,0,-34f),new Vector3(13f,0,-34f),
+                new Vector3(-13f,0,10f), new Vector3(13f,0,10f),
+                new Vector3(-24f,2.8f,-25f),new Vector3(24f,2.8f,-12f),
+                new Vector3(0f,4f,16f)
+            };
+            foreach(var tp in torchPositions)
+            {
+                if(tp.y<0.5f)PlaceKit("Faroles/Lamp",tp,new Vector3(.7f,3.6f,.7f),0);
+                var pt=new GameObject("Luz antorcha salón").AddComponent<Light>();
+                pt.transform.SetParent(artRoot,false);pt.transform.position=tp+Vector3.up*4.4f;
+                pt.type=LightType.Point;pt.color=new Color(1f,.78f,.44f);pt.range=34f;pt.intensity=5.4f;
+            }
+            // Extra overhead grand-hall chandelier fill lights so the whole arena floor & galleries read crisply
+            foreach(var cp in new[]{new Vector3(0f,15.5f,-6f),new Vector3(0f,15.5f,-30f),new Vector3(0f,14f,12f)})
+            {
+                var ch=new GameObject("Candelabro central salón").AddComponent<Light>();
+                ch.transform.SetParent(artRoot,false);ch.transform.position=cp;
+                ch.type=LightType.Point;ch.color=new Color(1f,.88f,.68f);ch.range=42f;ch.intensity=6.0f;
+            }
         }
         static void Stars()
         {
@@ -210,7 +352,6 @@ namespace Kingdoms.Survival.Editor
         static void Supply(SupplyKind kind,Vector3 at)
         {
             Pickup(kind,at,true);
-            Circle("Señal de suministro",at+Vector3.up*.035f,.7f,kind==SupplyKind.Health?green:kind==SupplyKind.Armor?blue:gold);
         }
         static SurvivalPickup Pickup(SupplyKind kind,Vector3 at,bool recharge)
         {
@@ -219,9 +360,9 @@ namespace Kingdoms.Survival.Editor
             var holder=new GameObject("Modelo");holder.transform.SetParent(go.transform,false);holder.transform.localPosition=Vector3.up*.7f;
             string key=kind==SupplyKind.Star?"LevelModels/Star":kind==SupplyKind.Fire?"VillageProps/LibroFuego":kind==SupplyKind.Ice?"VillageProps/LibroHielo":kind==SupplyKind.Protection?"VillageProps/LibroProteccion":kind==SupplyKind.WarriorLife?"VillageProps/VidaExtra":kind==SupplyKind.MageLife?"VillageProps/VidaMago":"VillageProps/Cofre";
             if(kind==SupplyKind.Health)key="VillageProps/PocionSalud";
-            var prefab=Resources.Load<GameObject>(key);var model=(GameObject)PrefabUtility.InstantiatePrefab(prefab,holder.transform);model.transform.localRotation=kind==SupplyKind.Health?Quaternion.identity:Quaternion.Euler(kind==SupplyKind.Star||kind==SupplyKind.Fire||kind==SupplyKind.Ice||kind==SupplyKind.Protection?0:-90,180,0);
+            if(kind==SupplyKind.Armor)key="VillageProps/ItemArmor";
+            var prefab=Resources.Load<GameObject>(key);var model=(GameObject)PrefabUtility.InstantiatePrefab(prefab,holder.transform);model.transform.localRotation=kind==SupplyKind.Health?Quaternion.identity:kind==SupplyKind.Armor?Quaternion.Euler(0,180,0):Quaternion.Euler(kind==SupplyKind.Star||kind==SupplyKind.Fire||kind==SupplyKind.Ice||kind==SupplyKind.Protection?0:-90,180,0);
             var b=Bounds(model);float target=kind==SupplyKind.Star?.48f:kind==SupplyKind.Armor?1.15f:.85f;model.transform.localScale*=target/Mathf.Max(b.size.x,b.size.y,b.size.z);b=Bounds(model);holder.transform.position+=at+Vector3.up*.7f-b.center;p.art=holder.transform;
-            if(kind!=SupplyKind.Star)WorldLabel(kind==SupplyKind.Armor?"ARMADURA":kind==SupplyKind.Health?"SALUD +35":kind==SupplyKind.WarriorLife?"VIDA +1 G":kind==SupplyKind.MageLife?"VIDA +1 M":kind==SupplyKind.Fire?"FUEGO":kind==SupplyKind.Ice?"HIELO":"PROTECCIÓN",at+Vector3.up*1.6f,.095f).transform.SetParent(go.transform,true);
             return p;
         }
         static GameObject WorldLabel(string text,Vector3 position,float size)

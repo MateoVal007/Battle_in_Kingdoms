@@ -1,0 +1,16 @@
+{
+  "surfaces": [
+    {
+      "name": "AnimalLife_Mat",
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "metal": 0.35,
+      "base": "AnimalLife_base.png",
+      "normal": "AnimalLife_normal.png"
+    }
+  ]
+}

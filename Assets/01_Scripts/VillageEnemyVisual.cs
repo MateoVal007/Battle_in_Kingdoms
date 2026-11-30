@@ -9,6 +9,9 @@ public sealed class VillageEnemyVisual : MonoBehaviour
     Vector3 previousPosition;
     string state;
     bool initialized;
+    Renderer[] cachedRenderers;
+    MaterialPropertyBlock armorBlock;
+    bool armorFlashed;
 
     public void Present(VillageEnemy enemy)
     {
@@ -16,7 +19,21 @@ public sealed class VillageEnemyVisual : MonoBehaviour
         {
             previousHealth = enemy.health;
             previousPosition = enemy.transform.position;
+            cachedRenderers = GetComponentsInChildren<Renderer>(true);
+            armorBlock = new MaterialPropertyBlock();
             initialized = true;
+        }
+        if (enemy.WhipArmorFlashing)
+        {
+            armorBlock.SetColor("_BaseColor", new Color(1.35f, 1.25f, 1.05f, 1f));
+            armorBlock.SetColor("_EmissionColor", new Color(0.45f, 0.55f, 0.75f, 1f));
+            if (cachedRenderers != null) foreach (var r in cachedRenderers) if (r) r.SetPropertyBlock(armorBlock);
+            armorFlashed = true;
+        }
+        else if (armorFlashed)
+        {
+            if (cachedRenderers != null) foreach (var r in cachedRenderers) if (r) r.SetPropertyBlock(null);
+            armorFlashed = false;
         }
         if(enemy.IsFrozen){previousHealth=enemy.health;previousAttack=0;previousPosition=enemy.transform.position;holdUntil=0;return;}
         float deltaX=enemy.transform.position.x-previousPosition.x;

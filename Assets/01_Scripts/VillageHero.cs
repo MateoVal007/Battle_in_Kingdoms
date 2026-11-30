@@ -3,6 +3,7 @@ using UnityEngine.InputSystem;
 
 public class VillageHero : MonoBehaviour
 {
+    public static readonly System.Collections.Generic.List<VillageHero> Active = new System.Collections.Generic.List<VillageHero>();
     public bool isMage;
     public VillageGame game;
     public int health = 100, armor;
@@ -48,6 +49,15 @@ public class VillageHero : MonoBehaviour
     public float Facing => facing;
     public int AttackSerial { get; private set; }
 
+    void OnEnable()
+    {
+        if (!Active.Contains(this)) Active.Add(this);
+    }
+    void OnDisable()
+    {
+        Active.Remove(this);
+    }
+
     void Awake()
     {
         motor = GetComponent<CharacterController>();
@@ -68,7 +78,7 @@ public class VillageHero : MonoBehaviour
         if(isMage)
         {
             var bubble=GameObject.CreatePrimitive(PrimitiveType.Sphere);bubble.name="Campo de protección";var c=bubble.GetComponent<Collider>();c.enabled=false;Destroy(c);
-            bubble.transform.SetParent(transform,false);bubble.transform.localScale=Vector3.one*2.9f;bubble.GetComponent<Renderer>().sharedMaterial=protectionMaterial?protectionMaterial:body.sharedMaterial;
+            bubble.transform.SetParent(transform,false);bubble.transform.localScale=Vector3.one*2.9f;bubble.GetComponent<Renderer>().sharedMaterial=VillageSpellVisual.GetProtectionShieldMaterial(protectionMaterial?protectionMaterial:body.sharedMaterial);
             bubble.GetComponent<Renderer>().shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;protectionBubble=bubble.transform;
             var ring=new GameObject("Borde circular del campo");ring.transform.SetParent(bubble.transform,false);var line=ring.AddComponent<LineRenderer>();line.useWorldSpace=false;line.loop=true;line.positionCount=64;line.widthMultiplier=.018f;line.sharedMaterial=body.sharedMaterial;
             for(int i=0;i<64;i++){float a=i*Mathf.PI*2/64;line.SetPosition(i,new Vector3(Mathf.Cos(a)*.5f,Mathf.Sin(a)*.5f,-.12f));}
@@ -285,9 +295,9 @@ public class VillageHero : MonoBehaviour
     {
         var projectile=GameObject.CreatePrimitive(PrimitiveType.Sphere);projectile.name="Proyectil del mago · "+kind;
         projectile.transform.position=transform.position+new Vector3(facing*.9f,crouching?-.45f:.3f,0);projectile.transform.localScale=Vector3.one*.35f;Destroy(projectile.GetComponent<Collider>());
-        projectile.GetComponent<Renderer>().material.color=kind=="Hielo"?Color.cyan:kind=="Fuego"?new Color(1,.4f,0):Color.magenta;
-        var bolt=projectile.AddComponent<VillageBolt>();bolt.direction=facing;bolt.damage=kind=="Fuego"?35:20;bolt.ice=kind=="Hielo";
+        var bolt=projectile.AddComponent<VillageBolt>();bolt.direction=facing;bolt.damage=kind=="Fuego"?35:20;bolt.ice=kind=="Hielo";bolt.fire=kind=="Fuego";
         if(kind=="Hielo"||kind=="Fuego")VillageSpellVisual.Attach(projectile,bolt.ice,facing);
+        else VillageSpellVisual.AttachArcane(projectile,facing);
     }
 
     public void Revive(Vector3 position, int restoredHealth)
@@ -324,24 +334,40 @@ public class VillageHero : MonoBehaviour
         crouching=wanted;motor.height=crouching?1.16f:2;motor.center=new Vector3(0,crouching?-.42f:0,0);
     }
 
+    public bool CanBlockIncoming(float sourceX, float sourceY = float.NaN)
+    {
+        if (IsDown || !blocking || !hasEquipment) return false;
+        float dx = sourceX - transform.position.x;
+        float dy = float.IsNaN(sourceY) ? 0 : sourceY - (transform.position.y + (crouching ? -.42f : 0));
+        bool above = dy > Mathf.Max(.65f, Mathf.Abs(dx) * .8f);
+        return shieldUp ? above : !above && dx * facing >= -0.15f;
+    }
+
     public void Damage(int amount, bool blockable = false, float sourceX = 0, float sourceY = float.NaN)
     {
-        if (!VillageOnline.CanSimulate) return;
-        if(IsDown)return;
+        TryDamage(amount, blockable, sourceX, sourceY, out _);
+    }
+
+    public bool TryDamage(int amount, bool blockable, float sourceX, float sourceY, out bool blocked)
+    {
+        blocked = false;
+        if (!VillageOnline.CanSimulate) return false;
+        if(IsDown)return false;
         if(isMage&&itemActive&&selectedItem==2&&protectionCharge>0&&enchantment=="Protección")
-        {if(game)game.notice="Protección: impacto bloqueado";return;}
-        if(Time.time<immuneUntil)return;
+        {if(game)game.notice="Protección: impacto bloqueado";blocked=true;return false;}
+        if(Time.time<immuneUntil)return false;
         float dx=sourceX-transform.position.x;
         float dy=float.IsNaN(sourceY)?0:sourceY-(transform.position.y+(crouching?-.42f:0));
         bool above=dy>Mathf.Max(.65f,Mathf.Abs(dx)*.8f);
-        if (blockable && blocking && hasEquipment && (shieldUp ? above : !above&&dx*facing>=0))
+        if (blockable && blocking && hasEquipment && (shieldUp ? above : !above&&dx*facing>=-0.15f))
         {
+            blocked = true;
             armor=Mathf.Max(0,armor-Mathf.Max(1,Mathf.CeilToInt(amount*.5f)));
             if(armor==0){hasEquipment=false;blocking=shieldUp=false;warriorVisual?.BeginArmorBreak();game.notice="Equipo roto: perdiste espada y escudo. Busca armadura o un cofre de equipo";}
             else game.notice="Bloqueo · resistencia del equipo: "+armor+"/60";
             immuneUntil=Time.time+.18f;
             UpdatePresentation();
-            return;
+            return false;
         }
         // Protection rejects incoming damage above, before armor or health change.
         // Armor absorbs half the hit while it has enough durability.
@@ -352,6 +378,7 @@ public class VillageHero : MonoBehaviour
         immuneUntil = Time.time + RecoveryDuration;
         if (health <= 0) { health=0; blocking=casting=false; vertical=0; game.OnDown(this); }
         UpdateProtection();
+        return true;
     }
 
     public void ApplyRemote(VillageHeroState state)

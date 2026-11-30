@@ -1,0 +1,16 @@
+{
+  "surfaces": [
+    {
+      "name": "Character3_Mat",
+      "color": [
+        0.95,
+        0.95,
+        0.95,
+        1.0
+      ],
+      "metal": 0.0,
+      "base": "Character3_base.png",
+      "normal": "Character3_normal.png"
+    }
+  ]
+}

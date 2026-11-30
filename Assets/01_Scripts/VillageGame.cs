@@ -1,3 +1,4 @@
+using Kingdoms.Menu;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -18,6 +19,12 @@ public class VillageGame : MonoBehaviour
     public VillageHero ActiveHero => active == 0 ? warrior : mage;
     VillageHero OtherHero => active == 0 ? mage : warrior;
 
+    const float FinishPortalX = 233.2f;
+    Transform finishPortalRing;
+    Transform finishPortalInner;
+    float nextLevelCountdown = -1f;
+    bool nextLevelRequested;
+
     void SwitchLocalHero()
     {
         if (!VillageOnline.Instance && !OtherHero.IsDown) active = 1 - active;
@@ -33,6 +40,117 @@ public class VillageGame : MonoBehaviour
     {
         warrior.game = this; mage.game = this;
         Physics.IgnoreCollision(warrior.GetComponent<CharacterController>(), mage.GetComponent<CharacterController>(), true);
+        if (BattleMatchConfig.LaunchedFromMenu && !BattleMatchConfig.IsOnline)
+            active = Mathf.Clamp(BattleMatchConfig.LocalHeroSlot, 0, 1);
+        EnsureFinishPortal();
+    }
+
+    void EnsureFinishPortal()
+    {
+        if (GameObject.Find("Portal Final Nivel 1")) return;
+        Vector3 ground = SafeSpawn(FinishPortalX, 14f);
+        float baseY = ground.y - 1.25f;
+
+        var root = new GameObject("Portal Final Nivel 1");
+        root.transform.position = new Vector3(FinishPortalX, baseY, 0f);
+
+        var urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+
+        var stoneMat = new Material(urpLit);
+        stoneMat.SetColor("_BaseColor", new Color(0.24f, 0.25f, 0.30f));
+        stoneMat.SetFloat("_Metallic", 0.35f);
+        stoneMat.SetFloat("_Smoothness", 0.35f);
+
+        var goldMat = new Material(urpLit);
+        goldMat.SetColor("_BaseColor", new Color(0.95f, 0.78f, 0.26f));
+        goldMat.SetFloat("_Metallic", 0.80f);
+        goldMat.SetFloat("_Smoothness", 0.72f);
+        goldMat.EnableKeyword("_EMISSION");
+        goldMat.SetColor("_EmissionColor", new Color(0.55f, 0.42f, 0.08f));
+
+        var portalMat = Resources.Load<Material>("VFX/PortalBeacon");
+        if (!portalMat)
+        {
+            var glowSh = Shader.Find("BattleInKingdoms/Projectile Glow") ?? urpLit;
+            portalMat = new Material(glowSh);
+            portalMat.SetColor("_BaseColor", new Color(0.22f, 1.0f, 0.68f, 1f));
+        }
+
+        // Base plinth
+        var plinth = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        plinth.name = "Base Portal";
+        Destroy(plinth.GetComponent<Collider>());
+        plinth.transform.SetParent(root.transform, false);
+        plinth.transform.localPosition = new Vector3(0f, 0.12f, 0.35f);
+        plinth.transform.localScale = new Vector3(3.6f, 0.24f, 1.8f);
+        plinth.GetComponent<Renderer>().sharedMaterial = stoneMat;
+
+        // Twin stone-gold columns
+        foreach (float side in new[] { -1.35f, 1.35f })
+        {
+            var pillar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pillar.name = side < 0 ? "Columna Izq" : "Columna Der";
+            Destroy(pillar.GetComponent<Collider>());
+            pillar.transform.SetParent(root.transform, false);
+            pillar.transform.localPosition = new Vector3(side, 2.2f, 0.5f);
+            pillar.transform.localScale = new Vector3(0.42f, 4.2f, 0.55f);
+            pillar.GetComponent<Renderer>().sharedMaterial = stoneMat;
+
+            var cap = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            cap.name = "Orbe Dorado";
+            Destroy(cap.GetComponent<Collider>());
+            cap.transform.SetParent(root.transform, false);
+            cap.transform.localPosition = new Vector3(side, 4.45f, 0.5f);
+            cap.transform.localScale = Vector3.one * 0.55f;
+            cap.GetComponent<Renderer>().sharedMaterial = goldMat;
+        }
+
+        // Top lintel arch
+        var lintel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        lintel.name = "Arco Superior";
+        Destroy(lintel.GetComponent<Collider>());
+        lintel.transform.SetParent(root.transform, false);
+        lintel.transform.localPosition = new Vector3(0f, 4.35f, 0.5f);
+        lintel.transform.localScale = new Vector3(3.3f, 0.42f, 0.65f);
+        lintel.GetComponent<Renderer>().sharedMaterial = goldMat;
+
+        // Rotating outer portal rune ring (8 glowing segments)
+        var ringHolder = new GameObject("Anillo Portal").transform;
+        ringHolder.SetParent(root.transform, false);
+        ringHolder.localPosition = new Vector3(0f, 2.2f, 0.45f);
+        for (int i = 0; i < 12; i++)
+        {
+            float ang = i * Mathf.PI * 2f / 12f;
+            var seg = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(seg.GetComponent<Collider>());
+            seg.transform.SetParent(ringHolder, false);
+            seg.transform.localPosition = new Vector3(Mathf.Cos(ang) * 1.15f, Mathf.Sin(ang) * 1.55f, 0f);
+            seg.transform.localRotation = Quaternion.Euler(0f, 0f, ang * Mathf.Rad2Deg);
+            seg.transform.localScale = new Vector3(0.18f, 0.46f, 0.14f);
+            seg.GetComponent<Renderer>().sharedMaterial = i % 2 == 0 ? portalMat : goldMat;
+        }
+        finishPortalRing = ringHolder;
+
+        // Pulsing inner core diamond
+        var core = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        core.name = "Nucleo Portal";
+        Destroy(core.GetComponent<Collider>());
+        core.transform.SetParent(root.transform, false);
+        core.transform.localPosition = new Vector3(0f, 2.2f, 0.52f);
+        core.transform.localRotation = Quaternion.Euler(45f, 45f, 45f);
+        core.transform.localScale = new Vector3(0.75f, 0.75f, 0.75f);
+        core.GetComponent<Renderer>().sharedMaterial = portalMat;
+        finishPortalInner = core.transform;
+
+        // Point light beacon so the exit shines clearly against the dusk courtyard
+        var lightGo = new GameObject("Luz Portal Final");
+        lightGo.transform.SetParent(root.transform, false);
+        lightGo.transform.localPosition = new Vector3(0f, 2.4f, -0.8f);
+        var light = lightGo.AddComponent<Light>();
+        light.type = LightType.Point;
+        light.color = new Color(0.32f, 1f, 0.72f);
+        light.intensity = 10f;
+        light.range = 14f;
     }
     void Update()
     {
@@ -62,6 +180,32 @@ public class VillageGame : MonoBehaviour
             target = new Vector3(Mathf.Clamp(center.x, 8, 231), Mathf.Max(5.8f, center.y + 2.4f), -26);
         }
         view.transform.position = Vector3.Lerp(view.transform.position, target, 1 - Mathf.Exp(-5 * Time.deltaTime));
+
+        if (finishPortalRing) finishPortalRing.Rotate(0f, 0f, 65f * Time.deltaTime);
+        if (finishPortalInner)
+        {
+            finishPortalInner.Rotate(42f * Time.deltaTime, 90f * Time.deltaTime, 30f * Time.deltaTime);
+            float pulse = 0.72f + Mathf.Sin(Time.time * 4.2f) * 0.14f;
+            finishPortalInner.localScale = new Vector3(pulse, pulse, pulse);
+        }
+
+        // Handle Level 1 -> Level 2 transition on BOTH local, Host, and Online Client!
+        bool isSmoke = VillageOnline.Instance && VillageOnline.Instance.Smoke;
+        if (completed && !isSmoke)
+        {
+            if (nextLevelCountdown < 0f) nextLevelCountdown = 3.5f;
+            nextLevelCountdown = Mathf.Max(0f, nextLevelCountdown - Time.deltaTime);
+            notice = $"¡NIVEL 1 COMPLETADO! Pasando al Nivel 2 en {Mathf.CeilToInt(Mathf.Max(0.1f, nextLevelCountdown))} s...";
+            if (nextLevelCountdown <= 0f && !nextLevelRequested)
+            {
+                nextLevelRequested = true;
+                bool isOnline = VillageOnline.Instance && VillageOnline.Instance.Connected;
+                bool isHost = !isOnline || VillageOnline.Instance.IsHost;
+                string roomCode = isOnline ? VillageOnline.Instance.RoomName : BattleMatchConfig.RoomCode;
+                BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level2_Survival, isOnline, isHost, roomCode);
+            }
+        }
+
         if(!VillageOnline.CanSimulate)return;
         // Temporalmente desactivado: mantener ambas habilidades durante 3 segundos.
         // bool protect = !warrior.IsDown && warrior.blocking && Mathf.Abs(warrior.transform.position.x-132)<2.2f;
@@ -76,37 +220,62 @@ public class VillageGame : MonoBehaviour
             if (ready)
             {
                 gateOpen = true;
-                gate.gameObject.SetActive(false);
-                notice = liftSeal ? "Sello activado · paso al Bosque abierto" : "Paso abierto: ambos en sus pisos de color";
+                var gateSwitch = liftSeal ? liftSeal.GetComponent<VillageGateSwitch>() : null;
+                if (gateSwitch) gateSwitch.Activate(gate);
+                else if (gate) gate.gameObject.SetActive(false);
+                notice = liftSeal ? "Interruptor activado · puerta de la fortaleza abierta" : "Paso abierto: ambos en sus pisos de color";
             }
         }
-        if (!completed && !warrior.IsDown && !mage.IsDown && warrior.transform.position.x > 232 && mage.transform.position.x > 232)
-        { completed = true; notice = "PUEBLO LIBERADO · Ambos llegaron a la salida"; }
+        if (!completed)
+        {
+            bool reachedPortal = VillageOnline.Instance && VillageOnline.Instance.Connected
+                ? (!warrior.IsDown && !mage.IsDown && warrior.transform.position.x > 230.5f && mage.transform.position.x > 230.5f)
+                : (!ActiveHero.IsDown && ActiveHero.transform.position.x > 230.5f);
+            if (reachedPortal)
+            {
+                int remainingNearExit = CountEnemiesNearExit();
+                if (remainingNearExit > 0)
+                {
+                    notice = $"¡Derrota a los {remainingNearExit} enemigo{(remainingNearExit == 1 ? "" : "s")} cerca del final para activar el portal al Nivel 2!";
+                }
+                else
+                {
+                    completed = true;
+                    nextLevelCountdown = 3.5f;
+                    notice = "¡NIVEL 1 COMPLETADO! Pasando al Nivel 2 en 4 s...";
+                }
+            }
+        }
     }
+    static int CountEnemiesNearExit()
+    {
+        int count = 0;
+        foreach (var e in FindObjectsByType<VillageEnemy>(FindObjectsInactive.Exclude))
+        {
+            if (e && e.gameObject.activeInHierarchy && e.health > 0 && e.transform.position.x >= 202f)
+                count++;
+        }
+        return count;
+    }
+
     static bool StandingOnPad(VillageHero hero, float x, float surface) =>
         !hero.IsDown && hero.Grounded && Mathf.Abs(hero.transform.position.x - x) < 1.3f
         && Mathf.Abs(hero.transform.position.y - 1 - surface) < .2f;
     public void OnDown(VillageHero hero)
     {
         Lift.Cancel();
-        notice = BothDown ? "Ambos están derribados. R: reintentar desde el checkpoint" : "Compañero derribado: encuentra salud o abre un cofre para reanimarlo";
-        if(hero.extraLives>0)notice+=" · "+(VillageOnline.Instance?"T":hero.isMage?"Y":"T")+": usar vida extra propia";
+        notice = BothDown ? "Ambos están derribados. R: reintentar desde el checkpoint" : "Compañero derribado";
+        if(hero.extraLives>0)notice+=" · "+(VillageOnline.Instance?"T":hero.isMage?"Y":"T")+": usar vida extra propia para revivir";
         if (!BothDown) active = hero.isMage ? 0 : 1;
         if (hero.transform.position.y < -7) hero.Teleport(SafeSpawn(checkpoint));
     }
     public bool CollectHealth(VillageHero collector)
     {
         if (collector.IsDown) return false;
-        var partner = collector == warrior ? mage : warrior;
-        if (partner.IsDown)
-        {
-            partner.Revive(SafeSpawn(collector.transform.position.x + (collector.Facing > 0 ? -1.5f : 1.5f), collector.transform.position.y + 1), 50);
-            notice = "Compañero reanimado · 50 HP y 3 segundos de protección";
-            return true;
-        }
+        // Health pickups ONLY heal the hero who picks them up (never revive a downed partner!).
         if (collector.health >= 100) return false;
         collector.health = Mathf.Min(100, collector.health + 30);
-        notice = "Salud recuperada";
+        notice = "Salud recuperada (+30 HP)";
         return true;
     }
     public void RestartPair()
@@ -137,57 +306,47 @@ public class VillageGame : MonoBehaviour
                 return hit.point + Vector3.up * 1.25f;
         return new Vector3(checkpoint, 2, 0);
     }
-    void PlayerHUD(Rect bounds, VillageHero hero, string title)
-    {
-        GUI.Box(bounds, "");
-        GUI.Label(new Rect(bounds.x + 12, bounds.y + 5, bounds.width - 24, 24), title + (hero.IsDown ? " · DERRIBADO" : " · " + hero.health + " HP"+(hero.RecoveryRemaining>.25f?" · REC "+Mathf.CeilToInt(hero.RecoveryRemaining)+"s":"")));
-        GUI.color = hero.IsDown ? Color.gray : hero.isMage ? new Color(.65f,.4f,1) : new Color(.25f,.65f,1);
-        GUI.DrawTexture(new Rect(bounds.x + 12, bounds.y + 33, (bounds.width - 24) * Mathf.Clamp01(hero.health / 100f), 7), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-        GUI.Label(new Rect(bounds.x + 12, bounds.y + 45, bounds.width - 24, 22), hero.isMage ? "Magia: " + VillageHero.ItemNames[hero.selectedItem] + (hero.itemActive?" · ACTIVA":"") : hero.hasEquipment ? "Equipo: " + hero.armor + "/60 · F espada / L escudo" : "Sin equipo · F puñetazo · busca el cofre");
-        var starStyle=new GUIStyle(GUI.skin.label){fontSize=18,fontStyle=FontStyle.Bold};starStyle.normal.textColor=new Color(1,.84f,.18f);
-        GUI.Label(new Rect(bounds.x+12,bounds.y+68,215,27),"ESTRELLAS "+hero.stars+" /100",starStyle);
-        GUI.Label(new Rect(bounds.x+224,bounds.y+71,80,24),"Vidas: "+hero.extraLives);
-    }
     void OnGUI()
     {
         var matrix = GUI.matrix;
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(Screen.width / 1280f, Screen.height / 720f, 1));
         GUI.skin.label.fontSize = 15; GUI.skin.button.fontSize = 14; GUI.color = Color.white;
-        PlayerHUD(new Rect(16,16,310,98), warrior, "GUERRERO");
-        PlayerHUD(new Rect(954,16,310,98), mage, "MAGO");
-        VillageMageHUD.Draw(mage);
-        GUI.Box(new Rect(16,122,310,80),"");
-        GUI.Label(new Rect(28,126,300,24),"Mayús caminar · S agacharse · L + W escudo arriba");
-        GUI.Label(new Rect(28,150,300,24),"L + F cubrirse y atacar");
-        GUI.Label(new Rect(28,174,300,24), "G pedir / aceptar / soltar burbuja");
-        Lift.Draw();
-        int section = Mathf.Clamp(Mathf.FloorToInt(ActiveHero.transform.position.x / 24),0,names.Length-1);
-        GUI.Label(new Rect(510,20,280,28), (section + 1).ToString("00") + " · " + names[section]);
-        if (VillageOnline.Instance)
-            GUI.Label(new Rect(510,45,350,24), "Online · cámara de tu personaje");
-        else
+
+        int section = Mathf.Clamp(Mathf.FloorToInt(ActiveHero.transform.position.x / 24), 0, names.Length - 1);
+        string sectionLabel = (section + 1).ToString("00") + " · " + names[section];
+        bool isOnline = VillageOnline.Instance != null;
+
+        VillageFantasyHUD.Draw(
+            this,
+            sectionLabel,
+            isOnline,
+            SwitchLocalHero,
+            RestartPair,
+            () =>
+            {
+                nextLevelRequested = true;
+                BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level2_Survival, false, true, BattleMatchConfig.RoomCode);
+            });
+
+        if (completed && !(VillageOnline.Instance && VillageOnline.Instance.Smoke))
         {
-            GUI.Label(new Rect(510,45,350,24), active == 0 ? "Controlas al guerrero" : "Controlas al mago");
-            bool enabled = GUI.enabled;
-            GUI.enabled = enabled && !OtherHero.IsDown;
-            if (GUI.Button(new Rect(510,72,230,32), active == 0 ? "Cambiar al mago" : "Cambiar al guerrero"))
-                SwitchLocalHero();
-            GUI.enabled = enabled;
+            GUI.Box(new Rect(400, 260, 480, 132), "", VillageFantasyHUD.PlateStyle);
+            GUI.Label(new Rect(420, 276, 440, 26), "¡NIVEL 1 COMPLETADO!", VillageFantasyHUD.GoldLabelStyle);
+            GUI.Label(new Rect(420, 306, 440, 26), $"Pueblo liberado · Cargando Nivel 2 en {Mathf.CeilToInt(Mathf.Max(0.1f, nextLevelCountdown))} s...");
+            if (!(VillageOnline.Instance && VillageOnline.Instance.Connected) && !nextLevelRequested && GUI.Button(new Rect(520, 342, 240, 36), "Ir al Nivel 2 ahora"))
+            {
+                nextLevelRequested = true;
+                BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level2_Survival, false, true, BattleMatchConfig.RoomCode);
+            }
         }
-        if (runeCharge > 0 && !gateOpen)
-            GUI.Label(new Rect(510,VillageOnline.Instance ? 72 : 108,300,24), "Habilidad unida: " + Mathf.RoundToInt(runeCharge / 3 * 100) + "%");
-        GUI.Box(new Rect(16,670,1248,34), "");
-        GUI.Label(new Rect(28,676,1224,24), notice + "   |   F1: controles y revisión");
-        if (VillageOnline.CanSimulate && BothDown && GUI.Button(new Rect(460,330,360,48), "Reintentar equipo desde checkpoint")) RestartPair();
         if (reviewPanel)
         {
-            GUI.Box(new Rect(16,550,1248,112), "");
-            GUI.Label(new Rect(28,558,1224,24), "Guerrero: A/D · Espacio/W salto · S agachar · L cubrir · L+W arriba · L+F atacar cubierto · T vida extra");
-            GUI.Label(new Rect(28,584,1224,24), "Mago: flechas (online A/D) · K/F disparo · S/abajo agachar · G burbuja · flechas dirigen · Q/E elegir · R magia especial · T vida extra online / Y local");
-            for (int i=0;i<names.Length;i++) if(GUI.Button(new Rect(28+i*123,620,118,28),(i+1).ToString("00")+" "+names[i])) JumpSection(i);
+            GUI.Box(new Rect(16, 548, 1248, 118), "", VillageFantasyHUD.PlateStyle);
+            GUI.Label(new Rect(28, 558, 1224, 24), "Guerrero: A/D · Espacio/W salto · S agachar · L cubrir · L+W arriba · L+F atacar cubierto · T vida extra");
+            GUI.Label(new Rect(28, 584, 1224, 24), "Mago: flechas (online A/D) · K/F disparo · S/abajo agachar · G burbuja · flechas dirigen · Q/E elegir · R magia especial · T vida extra online / Y local");
+            for (int i = 0; i < names.Length; i++) if (GUI.Button(new Rect(28 + i * 123, 620, 118, 28), (i + 1).ToString("00") + " " + names[i])) JumpSection(i);
         }
-        GUI.matrix=matrix;
+        GUI.matrix = matrix;
     }
 }
 

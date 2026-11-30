@@ -51,7 +51,7 @@ ModelImporter:
       takeName: ArquerRig|ArquerFall
       internalID: 1498415826071050263
       firstFrame: 0
-      lastFrame: 39
+      lastFrame: 37
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -138,7 +138,7 @@ ModelImporter:
       takeName: ArquerRig|ArquerShoot
       internalID: 6476065257289760871
       firstFrame: 0
-      lastFrame: 18
+      lastFrame: 29
       wrapMode: 0
       orientationOffsetY: 0
       level: 0

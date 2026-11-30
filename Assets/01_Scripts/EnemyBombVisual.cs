@@ -36,7 +36,8 @@ public sealed class EnemyBombVisual : MonoBehaviour
     {
         if(!dark)
         {
-            var shader=Shader.Find("Universal Render Pipeline/Unlit")??Shader.Find("Sprites/Default");
+            var shader=Shader.Find("Universal Render Pipeline/Unlit");
+            if(!shader)shader=Shader.Find("Sprites/Default");
             dark=new Material(shader){name="Bomba oscura",color=new Color(.055f,.065f,.07f)};
             flame=new Material(shader){name="Mecha y explosión",color=new Color(1,.42f,.035f)};
         }
