@@ -50,32 +50,32 @@ public static class VillageFantasyHUD
         subPlateStyle = new GUIStyle { normal = { background = texSubPlate }, border = new RectOffset(6, 6, 6, 6) };
 
         nameStyle = new GUIStyle(GUI.skin.label) { font = headerFont, fontSize = 15, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleLeft };
-        nameStyle.normal.textColor = new Color(1.0f, 0.88f, 0.48f);
+        BattleUIStyles.SetTextColor(nameStyle, new Color(1.0f, 0.88f, 0.48f));
         nameShadowStyle = new GUIStyle(nameStyle);
-        nameShadowStyle.normal.textColor = new Color(0.04f, 0.02f, 0.02f, 0.95f);
+        BattleUIStyles.SetTextColor(nameShadowStyle, new Color(0.04f, 0.02f, 0.02f, 0.95f));
 
         barTextStyle = new GUIStyle(GUI.skin.label) { font = bodyFont, fontSize = 12, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleCenter };
-        barTextStyle.normal.textColor = new Color(1.0f, 0.97f, 0.90f);
+        BattleUIStyles.SetTextColor(barTextStyle, new Color(1.0f, 0.97f, 0.90f));
         barTextShadowStyle = new GUIStyle(barTextStyle);
-        barTextShadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.92f);
+        BattleUIStyles.SetTextColor(barTextShadowStyle, new Color(0f, 0f, 0f, 0.92f));
 
         statGoldStyle = new GUIStyle(GUI.skin.label) { font = headerFont, fontSize = 14, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleLeft };
-        statGoldStyle.normal.textColor = new Color(1.0f, 0.84f, 0.30f);
+        BattleUIStyles.SetTextColor(statGoldStyle, new Color(1.0f, 0.84f, 0.30f));
 
         statRedStyle = new GUIStyle(GUI.skin.label) { font = headerFont, fontSize = 14, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleLeft };
-        statRedStyle.normal.textColor = new Color(1.0f, 0.46f, 0.44f);
+        BattleUIStyles.SetTextColor(statRedStyle, new Color(1.0f, 0.46f, 0.44f));
 
         statMutedStyle = new GUIStyle(GUI.skin.label) { font = bodyFont, fontSize = 11, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleLeft };
-        statMutedStyle.normal.textColor = new Color(0.84f, 0.80f, 0.74f);
+        BattleUIStyles.SetTextColor(statMutedStyle, new Color(0.84f, 0.80f, 0.74f));
 
         zoneTitleStyle = new GUIStyle(GUI.skin.label) { font = headerFont, fontSize = 15, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleCenter };
-        zoneTitleStyle.normal.textColor = new Color(1.0f, 0.88f, 0.50f);
+        BattleUIStyles.SetTextColor(zoneTitleStyle, new Color(1.0f, 0.88f, 0.50f));
 
         zoneSubStyle = new GUIStyle(GUI.skin.label) { font = bodyFont, fontSize = 11, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleCenter };
-        zoneSubStyle.normal.textColor = new Color(0.76f, 0.86f, 0.96f);
+        BattleUIStyles.SetTextColor(zoneSubStyle, new Color(0.76f, 0.86f, 0.96f));
 
         noticeStyle = new GUIStyle(GUI.skin.label) { font = bodyFont, fontSize = 13, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleCenter };
-        noticeStyle.normal.textColor = new Color(1.0f, 0.94f, 0.72f);
+        BattleUIStyles.SetTextColor(noticeStyle, new Color(1.0f, 0.94f, 0.72f));
 
         var btnNorm = MakeForgedPlate(32, 32, new Color(0.18f, 0.11f, 0.08f, 0.95f), new Color(0.86f, 0.64f, 0.24f, 0.95f), new Color(0.35f, 0.22f, 0.10f, 0.9f), false);
         var btnHov  = MakeForgedPlate(32, 32, new Color(0.42f, 0.18f, 0.08f, 0.98f), new Color(1.0f, 0.86f, 0.40f, 1f), new Color(0.65f, 0.34f, 0.12f, 0.95f), false);
@@ -91,18 +91,218 @@ public static class VillageFantasyHUD
         smallBtnStyle.normal.background = btnNorm;
         smallBtnStyle.hover.background = btnHov;
         smallBtnStyle.active.background = btnHov;
-        smallBtnStyle.normal.textColor = new Color(1.0f, 0.94f, 0.76f);
-        smallBtnStyle.hover.textColor = Color.white;
+        BattleUIStyles.SetTextColor(smallBtnStyle, new Color(1.0f, 0.94f, 0.76f));
     }
 
     public static GUIStyle PlateStyle { get { EnsureInit(); return plateStyle; } }
     public static GUIStyle SubPlateStyle { get { EnsureInit(); return subPlateStyle; } }
     public static GUIStyle SmallMutedStyle { get { EnsureInit(); return statMutedStyle; } }
     public static GUIStyle GoldLabelStyle { get { EnsureInit(); return statGoldStyle; } }
+    public static GUIStyle NoticeStyle { get { EnsureInit(); return noticeStyle; } }
+
+    public static void TickExternalLag(int warriorHp, int mageHp)
+    {
+        EnsureInit();
+        if (Time.time > lastLagTime + 0.0001f)
+        {
+            float dt = Mathf.Min(0.05f, Time.time - lastLagTime);
+            lastLagTime = Time.time;
+            UpdateLag(0, warriorHp, dt);
+            UpdateLag(1, mageHp, dt);
+        }
+    }
+
+    public static void DrawCustomHeroPlate(Rect r, string title, bool isMage, int health, int armor, bool hasEquipment,
+        int selectedSpell, float spellCharge, bool spellActive, int stars, int lives, bool isDown, float recoverySec,
+        bool isControlled, int lagSlot, bool crestOnRight)
+    {
+        EnsureInit();
+        GUI.Box(r, "", plateStyle);
+
+        if (isControlled)
+        {
+            GUI.DrawTexture(new Rect(r.x + 4f, r.y + 2f, r.width - 8f, 2f), texGoldTrim);
+        }
+
+        const float crestSize = 68f;
+        float crestX = crestOnRight ? (r.xMax - crestSize - 10f) : (r.x + 10f);
+        float crestY = r.y + 12f;
+        GUI.DrawTexture(new Rect(crestX, crestY, crestSize, crestSize), isMage ? texCrestMage : texCrestWarrior);
+
+        float contentX = crestOnRight ? (r.x + 14f) : (r.x + 86f);
+        float contentW = r.width - 100f;
+
+        string statusTag = isDown ? "  ·  CAÍDO"
+            : recoverySec > 0.25f ? $"  ·  ESC {Mathf.CeilToInt(recoverySec)}s"
+            : isControlled ? "  ◄" : "";
+        DrawShadowLabel(new Rect(contentX, r.y + 9f, contentW, 22f), title + statusTag, nameStyle, nameShadowStyle);
+
+        // Sculpted crimson Health Bar with God-of-War golden damage trail
+        Rect hpOuter = new Rect(contentX, r.y + 33f, contentW, 23f);
+        GUI.DrawTexture(hpOuter, texBarTrack);
+        Rect hpInner = new Rect(hpOuter.x + 3f, hpOuter.y + 3f, hpOuter.width - 6f, hpOuter.height - 6f);
+
+        float hpFrac = Mathf.Clamp01(health / 100f);
+        float lagFrac = Mathf.Clamp01(lagHp[Mathf.Clamp(lagSlot, 0, 1)] / 100f);
+        if (lagFrac > hpFrac + 0.005f)
+            GUI.DrawTexture(new Rect(hpInner.x, hpInner.y, hpInner.width * lagFrac, hpInner.height), texHpLag);
+        if (hpFrac > 0.001f)
+        {
+            bool lowHp = health <= 25;
+            Texture2D fill = lowHp && (Mathf.FloorToInt(Time.time * 6f) % 2 == 0) ? texHpLow : texHpFill;
+            GUI.DrawTexture(new Rect(hpInner.x, hpInner.y, hpInner.width * hpFrac, hpInner.height), fill);
+        }
+        GUI.color = new Color(0.12f, 0.06f, 0.04f, 0.55f);
+        for (int s = 1; s <= 3; s++)
+            GUI.DrawTexture(new Rect(hpInner.x + hpInner.width * (s * 0.25f), hpInner.y, 1.5f, hpInner.height), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        string hpTxt = isDown ? (lives > 0 ? "CAÍDO · PULSA T" : "DERRIBADO") : $"{health} / 100";
+        DrawShadowLabel(hpOuter, hpTxt, barTextStyle, barTextShadowStyle);
+
+        // Secondary bar: Forged Steel Armor (Guerrero) or Active Element (Mago)
+        Rect subOuter = new Rect(contentX, r.y + 60f, contentW, 17f);
+        GUI.DrawTexture(subOuter, texBarTrack);
+        Rect subInner = new Rect(subOuter.x + 2f, subOuter.y + 2f, subOuter.width - 4f, subOuter.height - 4f);
+
+        if (!isMage)
+        {
+            float armFrac = hasEquipment ? Mathf.Clamp01(armor / 60f) : 0f;
+            GUI.DrawTexture(subInner, texArmorEmpty);
+            if (armFrac > 0.001f)
+                GUI.DrawTexture(new Rect(subInner.x, subInner.y, subInner.width * armFrac, subInner.height), texArmorFill);
+            GUI.color = new Color(0.08f, 0.12f, 0.18f, 0.55f);
+            for (int s = 1; s <= 2; s++)
+                GUI.DrawTexture(new Rect(subInner.x + subInner.width * (s / 3f), subInner.y, 1.5f, subInner.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            GUI.DrawTexture(new Rect(subOuter.x + 4f, subOuter.y + 1f, 14f, 14f), texIconShield);
+            string armTxt = hasEquipment ? $"ARMADURA {armor}/60" : "SIN ARMADURA";
+            DrawShadowLabel(new Rect(subOuter.x + 14f, subOuter.y - 1f, subOuter.width - 14f, subOuter.height + 2f), armTxt, barTextStyle, barTextShadowStyle);
+        }
+        else
+        {
+            int sel = Mathf.Clamp(selectedSpell, 0, 2);
+            float maxC = VillageHero.ItemMaximum(sel);
+            float frac = Mathf.Clamp01(spellCharge / Mathf.Max(1f, maxC));
+            Texture2D elemTex = sel == 0 ? texArcaneFire : sel == 1 ? texArcaneIce : texArcaneWard;
+            GUI.DrawTexture(subInner, texArmorEmpty);
+            if (frac > 0.001f)
+                GUI.DrawTexture(new Rect(subInner.x, subInner.y, subInner.width * frac, subInner.height), elemTex);
+
+            string elemName = VillageHero.ItemNames[sel].ToUpperInvariant();
+            string subTxt = spellActive ? $"{elemName} · ACTIVA" : elemName;
+            DrawShadowLabel(new Rect(subOuter.x, subOuter.y - 1f, subOuter.width, subOuter.height + 2f), subTxt, barTextStyle, barTextShadowStyle);
+        }
+
+        // Bottom strip: Pixel Star & Ruby Life Heart
+        float rowY = r.y + 84f;
+        GUI.DrawTexture(new Rect(r.x + 14f, rowY + 1f, 19f, 19f), texIconStar);
+        GUI.Label(new Rect(r.x + 37f, rowY, 130f, 22f), $"{stars} / 100", statGoldStyle);
+
+        GUI.DrawTexture(new Rect(r.x + 184f, rowY + 2f, 18f, 17f), texIconHeart);
+        GUI.Label(new Rect(r.x + 206f, rowY, 124f, 22f), $"VIDAS ×{lives}", statRedStyle);
+    }
+
+    public static void DrawForgedTimerCrest(Rect r, string phaseTitle, string subLine, float progressFrac, bool urgent)
+    {
+        EnsureInit();
+        GUI.Box(r, "", plateStyle);
+        DrawShadowLabel(new Rect(r.x + 10f, r.y + 6f, r.width - 20f, 22f), phaseTitle, zoneTitleStyle, nameShadowStyle);
+        GUI.DrawTexture(new Rect(r.x + 32f, r.y + 29f, r.width - 64f, 1f), texGoldTrim);
+        GUI.Label(new Rect(r.x + 10f, r.y + 32f, r.width - 20f, 20f), subLine, zoneSubStyle);
+
+        // Sculpted golden/crimson countdown or wave progress gauge
+        Rect barOuter = new Rect(r.x + 22f, r.y + 54f, r.width - 44f, 13f);
+        GUI.DrawTexture(barOuter, texBarTrack);
+        Rect barInner = new Rect(barOuter.x + 2f, barOuter.y + 2f, barOuter.width - 4f, barOuter.height - 4f);
+        GUI.DrawTexture(barInner, texArmorEmpty);
+        float f = Mathf.Clamp01(progressFrac);
+        if (f > 0.001f)
+            GUI.DrawTexture(new Rect(barInner.x, barInner.y, barInner.width * f, barInner.height), urgent ? texHpLow : texArcaneFire);
+    }
+
+    public static void DrawLiftBanner(Rect r, string title, string sub, float frac, bool isActiveCarry)
+    {
+        EnsureInit();
+        // Subtle dark-fantasy obsidian plate (not overly bright) with forged bronze rim + arcane countdown bar
+        GUI.Box(r, "", isActiveCarry ? plateStyle : subPlateStyle);
+        DrawShadowLabel(new Rect(r.x + 8f, r.y + 4f, r.width - 16f, 18f), title, zoneSubStyle, barTextShadowStyle);
+        GUI.Label(new Rect(r.x + 8f, r.y + 21f, r.width - 16f, 15f), sub, statMutedStyle);
+
+        Rect barOuter = new Rect(r.x + 12f, r.yMax - 13f, r.width - 24f, 8f);
+        GUI.DrawTexture(barOuter, texBarTrack);
+        Rect barInner = new Rect(barOuter.x + 1f, barOuter.y + 1f, barOuter.width - 2f, barOuter.height - 2f);
+        GUI.DrawTexture(barInner, texArmorEmpty);
+        float f = Mathf.Clamp01(frac);
+        if (f > 0.001f)
+            GUI.DrawTexture(new Rect(barInner.x, barInner.y, barInner.width * f, barInner.height), isActiveCarry ? texArcaneWard : texArmorFill);
+    }
+
+    static void DrawOffscreenPartnerIndicator(VillageGame game)
+    {
+        if (!game || !game.view || !game.warrior || !game.mage) return;
+        VillageHero myHero = game.ActiveHero;
+        VillageHero partner = myHero == game.warrior ? game.mage : game.warrior;
+        if (!partner) return;
+
+        Vector3 vp = game.view.WorldToViewportPoint(partner.transform.position + Vector3.up * 0.9f);
+        bool behind = vp.z < 0f;
+        if (behind) { vp.x = 1f - vp.x; vp.y = 1f - vp.y; }
+
+        bool offscreen = behind || vp.x < 0.02f || vp.x > 0.98f || vp.y < 0.02f || vp.y > 0.98f;
+        if (!offscreen) return;
+
+        // Mario Bros. Wii edge-pinned partner medallion with directional arrow & distance!
+        const float boxW = 76f;
+        const float boxH = 84f;
+        float sx = Mathf.Clamp(vp.x * 1280f - boxW * 0.5f, 16f, 1280f - boxW - 16f);
+        float sy = Mathf.Clamp((1f - vp.y) * 720f - boxH * 0.5f, 200f, 575f);
+
+        Rect card = new Rect(sx, sy, boxW, boxH);
+        GUI.Box(card, "", plateStyle);
+
+        // Hero crest medallion inside bubble
+        GUI.DrawTexture(new Rect(card.x + 12f, card.y + 8f, 52f, 52f), partner.isMage ? texCrestMage : texCrestWarrior);
+
+        // Crisp golden directional arrow pointing toward partner
+        string arrow = vp.x < 0.05f ? "◄" : vp.x > 0.95f ? "►" : vp.y > 0.95f ? "▲" : "▼";
+        float distM = Mathf.Round(Vector3.Distance(myHero.transform.position, partner.transform.position));
+        string distLabel = partner.IsDown ? $"{arrow} CAÍDO" : $"{arrow} {distM:F0}m";
+        DrawShadowLabel(new Rect(card.x + 2f, card.y + 60f, card.width - 4f, 20f), distLabel, barTextStyle, barTextShadowStyle);
+    }
+
+    public static void DrawForgedBossBar(Rect r, string bossTitle, int hp, int maxHp, float lagHpValue)
+    {
+        EnsureInit();
+        GUI.Box(r, "", plateStyle);
+        DrawShadowLabel(new Rect(r.x + 12f, r.y + 5f, r.width - 24f, 22f), bossTitle, zoneTitleStyle, nameShadowStyle);
+
+        Rect barOuter = new Rect(r.x + 16f, r.y + 29f, r.width - 32f, 22f);
+        GUI.DrawTexture(barOuter, texBarTrack);
+        Rect barInner = new Rect(barOuter.x + 3f, barOuter.y + 3f, barOuter.width - 6f, barOuter.height - 6f);
+
+        float denom = Mathf.Max(1f, maxHp);
+        float hpFrac = Mathf.Clamp01(hp / denom);
+        float lagFrac = Mathf.Clamp01(lagHpValue / denom);
+
+        if (lagFrac > hpFrac + 0.005f)
+            GUI.DrawTexture(new Rect(barInner.x, barInner.y, barInner.width * lagFrac, barInner.height), texHpLag);
+        if (hpFrac > 0.001f)
+            GUI.DrawTexture(new Rect(barInner.x, barInner.y, barInner.width * hpFrac, barInner.height), hpFrac < 0.35f ? texHpLow : texHpFill);
+
+        GUI.color = new Color(0.12f, 0.05f, 0.04f, 0.55f);
+        for (int s = 1; s <= 3; s++)
+            GUI.DrawTexture(new Rect(barInner.x + barInner.width * (s * 0.25f), barInner.y, 1.5f, barInner.height), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        DrawShadowLabel(barOuter, $"{hp} / {maxHp}", barTextStyle, barTextShadowStyle);
+    }
 
     public static void Draw(VillageGame game, string sectionLabel, bool isOnline, System.Action onSwitchHero, System.Action onRestartPair, System.Action onAdvanceNow)
     {
         EnsureInit();
+        BattleUIStyles.LockSkinLabels();
 
         // Advance smooth God-of-War HP trail once per frame (not multiple times per IMGUI event!)
         if (Time.time > lastLagTime + 0.0001f)
@@ -113,20 +313,22 @@ public static class VillageFantasyHUD
             UpdateLag(1, game.mage ? game.mage.health : 0, dt);
         }
 
-        // 1. Forged Hero Unit Plates (Left = Guerrero, Right = Mago)
-        if (game.warrior) DrawHeroPlate(new Rect(14f, 14f, 344f, 114f), game.warrior, "GUERRERO", 0, crestOnRight: false);
-        if (game.mage)    DrawHeroPlate(new Rect(922f, 14f, 344f, 114f), game.mage, "MAGO", 1, crestOnRight: true);
+        // 1. Forged Hero Unit Plates — in Online Co-op each player sees ONLY their own hero UI (local shows both!)
+        bool localIsMageOnline = isOnline && ((VillageOnline.Instance && VillageOnline.Instance.Connected)
+            ? !VillageOnline.Instance.IsHost
+            : (Kingdoms.Menu.BattleMatchConfig.LaunchedFromMenu && Kingdoms.Menu.BattleMatchConfig.LocalHeroSlot == 1));
+        bool showWarrior = !isOnline || !localIsMageOnline;
+        bool showMage = !isOnline || localIsMageOnline;
+
+        if (game.warrior && showWarrior) DrawHeroPlate(new Rect(14f, 14f, 344f, 114f), game.warrior, "GUERRERO", 0, crestOnRight: false);
+        if (game.mage && showMage)       DrawHeroPlate(new Rect(922f, 14f, 344f, 114f), game.mage, "MAGO", 1, crestOnRight: true);
 
         // 2. Mage Live-Shader Elemental Enchantment Orbs Rack (Right below Mago plate!)
-        if (game.mage) VillageMageHUD.Draw(game.mage);
+        if (game.mage && showMage) VillageMageHUD.Draw(game.mage);
 
-        // 3. Compact forged controls hint under Guerrero (clean & unobtrusive!)
-        GUI.Box(new Rect(14f, 134f, 344f, 52f), "", subPlateStyle);
-        GUI.Label(new Rect(26f, 140f, 322f, 19f), "L cubrir · L+W escudo arriba · L+F atacar cubierto", statMutedStyle);
-        GUI.Label(new Rect(26f, 161f, 322f, 19f), "S agachar · G burbuja coop · F1 controles", statMutedStyle);
-
-        // 4. Cooperative Lift indicator
+        // 3. Cooperative Lift indicator + Mario Bros. Wii off-screen partner bubble!
         game.Lift.Draw();
+        DrawOffscreenPartnerIndicator(game);
 
         // 5. Top-center Forged Zone Crest (cleanly below Esc Pause pill at y=4..28!)
         bool showLocalSwitch = !isOnline;
@@ -156,17 +358,19 @@ public static class VillageFantasyHUD
             GUI.enabled = prevEn;
         }
 
-        // 6. Ornate Medieval Bottom Notice Ribbon
-        Rect noticeBox = new Rect(96f, 674f, 1088f, 34f);
-        GUI.Box(noticeBox, "", subPlateStyle);
-        GUI.Label(new Rect(noticeBox.x + 16f, noticeBox.y + 6f, noticeBox.width - 32f, 22f),
-            game.notice + "   ·   F1: Ayuda", noticeStyle);
-
-        // 7. Team defeat retry button
-        if (VillageOnline.CanSimulate && game.BothDown)
+        // 6. Team defeat retry button (bottom instruction bar removed for clean viewport; progressive tutorial teaches controls!)
+        if (game.BothDown)
         {
-            if (GUI.Button(new Rect(440f, 326f, 400f, 52f), "REINTENTAR DESDE CHECKPOINT (R)", smallBtnStyle))
-                onRestartPair?.Invoke();
+            if (VillageOnline.CanSimulate)
+            {
+                if (GUI.Button(new Rect(420f, 326f, 440f, 52f), "REINICIAR NIVEL COMPLETO (R)", smallBtnStyle))
+                    onRestartPair?.Invoke();
+            }
+            else
+            {
+                GUI.Box(new Rect(370f, 326f, 540f, 48f), "", plateStyle);
+                GUI.Label(new Rect(382f, 338f, 516f, 24f), "AMBOS CAÍDOS · Esperando al anfitrión para reiniciar (R)", noticeStyle);
+            }
         }
     }
 

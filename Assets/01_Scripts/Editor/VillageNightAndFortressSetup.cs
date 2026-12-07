@@ -18,12 +18,13 @@ using UnityEngine.Rendering;
 [InitializeOnLoad]
 public static class VillageNightAndFortressSetup
 {
-    const string AutoRunKey = "BIK_VillageNightFortress_v12";
+    const string AutoRunKey = "BIK_VillageNightFortress_v18";
     const string NightVfxRootName = "Efectos noche · Llamas y luces";
     const string StoneWallsRootName = "Muros piedra · Fortaleza Nivel 1";
     const string ExtraGroundRootName = "Suelo pradera · Continuo fondo";
     const string ExtraGrassRootName = "Pasto extra · Casas y pradera";
     const string RockRampsRootName = "Rocas de subida · Nivel 1";
+    const string FloorRockPlatformsRootName = "Plataformas FloorRock · Nivel 1";
     const string ExtraVeg2RootName = "Vegetacion extra · Grass2 y Helechos";
     const string SwitchVisualName = "Interruptor runico 3D";
     const string GateVisualName = "Reja fortaleza 3D";
@@ -34,6 +35,9 @@ public static class VillageNightAndFortressSetup
     const string RockRampMatPath = "Assets/07_Models/Level1Props/RockRamp/RockRamp_Mat.mat";
     const string RockRampAlbedoPath = "Assets/07_Models/Level1Props/RockRamp/RockRamp_Albedo.png";
     const string RockRampNormalPath = "Assets/07_Models/Level1Props/RockRamp/RockRamp_Normal.png";
+    const string FloorRockFbxPath = "Assets/07_Models/Level1Props/FloorRock/FloorRock.fbx";
+    const string FloorRockMatPath = "Assets/07_Models/Level1Props/FloorRock/FloorRock_Mat.mat";
+    const string FloorRockAlbedoPath = "Assets/07_Models/Level1Props/FloorRock/FloorRock_Albedo.png";
     const string Grass2TallFbxPath = "Assets/07_Models/Level1Props/Vegetation2/Grass2_Tall.fbx";
     const string Grass2FernFbxPath = "Assets/07_Models/Level1Props/Vegetation2/Grass2_Fern.fbx";
     const string Veg2MatPath = "Assets/07_Models/Level1Props/Vegetation2/Vegetation2_Mat.mat";
@@ -147,6 +151,49 @@ public static class VillageNightAndFortressSetup
                 var sc = EditorSceneManager.OpenScene(extraScene, OpenSceneMode.Single);
                 int cleaned = RemoveUnnecessaryWorldTextMeshes();
                 int removedBases = 0;
+                if (extraScene.Contains("ShootEmUp_03"))
+                {
+                    // Extend Level 3 starting floor seamlessly to the LEFT using the EXACT material & height of the existing ground!
+                    var oldEdge = GameObject.Find("Extension bordes · Nivel 3");
+                    if (oldEdge) UnityEngine.Object.DestroyImmediate(oldEdge);
+                    var edgeRoot = new GameObject("Extension bordes · Nivel 3").transform;
+
+                    MeshRenderer sampleTop = null, sampleSub = null;
+                    foreach (var mr in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    {
+                        if (!mr || mr.transform.IsChildOf(edgeRoot)) continue;
+                        var b = mr.bounds;
+                        if (b.min.x < 12f && b.max.x > 0f && Mathf.Abs(b.center.z) < 2.5f && b.size.x >= 4f)
+                        {
+                            if (b.max.y > -0.3f && b.max.y < 0.6f && b.size.y < 1.0f && sampleTop == null) sampleTop = mr;
+                            else if (b.center.y < -0.4f && b.size.y >= 1.0f && sampleSub == null) sampleSub = mr;
+                        }
+                    }
+
+                    if (sampleTop)
+                    {
+                        var tb = sampleTop.bounds;
+                        var leftTop = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        leftTop.name = "Suelo extension izq";
+                        UnityEngine.Object.DestroyImmediate(leftTop.GetComponent<Collider>());
+                        leftTop.transform.SetParent(edgeRoot, false);
+                        leftTop.transform.position = new Vector3(tb.min.x - 12.0f, tb.center.y, tb.center.z);
+                        leftTop.transform.localScale = new Vector3(24.5f, tb.size.y, tb.size.z);
+                        leftTop.GetComponent<MeshRenderer>().sharedMaterial = sampleTop.sharedMaterial;
+                    }
+                    if (sampleSub)
+                    {
+                        var sb = sampleSub.bounds;
+                        var leftSub = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        leftSub.name = "Subsuelo extension izq";
+                        UnityEngine.Object.DestroyImmediate(leftSub.GetComponent<Collider>());
+                        leftSub.transform.SetParent(edgeRoot, false);
+                        leftSub.transform.position = new Vector3(sb.min.x - 12.0f, sb.center.y, sb.center.z);
+                        leftSub.transform.localScale = new Vector3(24.5f, sb.size.y, sb.size.z);
+                        leftSub.GetComponent<MeshRenderer>().sharedMaterial = sampleSub.sharedMaterial;
+                    }
+                    removedBases++;
+                }
                 if (extraScene.Contains("Supervivencia_02"))
                 {
                     var allObjs = UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -220,8 +267,11 @@ public static class VillageNightAndFortressSetup
         // 5. 3D interactive runic gate switch + fortified rising portcullis gate
         BuildGateSwitchAndPortcullis(stoneMat, ironMat, runeMat);
 
-        // 5b. Sculpted mossy climbing rock ramps (bridge.glb) + optimized Grass2 vegetation
+        // 5b. Remove unnecessary raw Unity placeholder stalls/cubes + clad ALL ramps (including Fortaleza_entrada & Fortaleza_corredor!)
+        //     with mossy Bridge rock ramps (zero z-fighting!) + dress untextured grey gameplay platforms with FloorRock.fbx!
+        int placeholdersRemoved = CleanUnnecessaryPlaceholderProps();
         var (rampsPlaced, veg2Placed) = BuildRockRampsAndVegetation();
+        int floorRocksPlaced = CladUntexturedPlatformsWithFloorRock();
 
         // 5c. Optimize overcrowded overlapping trees & disable shadows on foliage/background props for smooth FPS
         int treesThinned = OptimizeDenseTreesAndFoliage();
@@ -361,9 +411,84 @@ public static class VillageNightAndFortressSetup
             UnityEngine.Object.DestroyImmediate(subSkirt.GetComponent<Collider>());
             subSkirt.transform.SetParent(groundRoot, false);
             subSkirt.transform.position = new Vector3(120.0f, -5.2f, 5.35f);
-            subSkirt.transform.localScale = new Vector3(280.0f, 9.2f, 0.7f);
+            subSkirt.transform.localScale = new Vector3(296.0f, 9.2f, 0.7f);
             subSkirt.GetComponent<MeshRenderer>().sharedMaterial = earthWallMat;
             added++;
+
+            // Seamless foreground road + subsoil extension past LEFT & RIGHT edges using the EXACT materials
+            // of the scene's existing road ("Hierba") & earth ("Terreno" / "Suelo patio") — ZERO grey & ZERO height step!
+            var refLeftTop = allRenderers.FirstOrDefault(r => r && r.gameObject.name == "Hierba" && r.bounds.min.x < 10f);
+            var refLeftDirt = allRenderers.FirstOrDefault(r => r && r.gameObject.name == "Terreno" && r.bounds.min.x < 10f);
+            var refRightTop = allRenderers.FirstOrDefault(r => r && r.gameObject.name == "Hierba patio") ?? refLeftTop;
+            var refRightDirt = allRenderers.FirstOrDefault(r => r && r.gameObject.name == "Suelo patio") ?? refLeftDirt;
+
+            if (refLeftTop)
+            {
+                var b = refLeftTop.bounds;
+                var leftTop = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                leftTop.name = "Extension borde izq · pasto";
+                UnityEngine.Object.DestroyImmediate(leftTop.GetComponent<Collider>());
+                leftTop.transform.SetParent(groundRoot, false);
+                leftTop.transform.position = new Vector3(b.min.x - 12.0f, b.center.y, b.center.z);
+                leftTop.transform.localScale = new Vector3(24.5f, b.size.y, b.size.z);
+                leftTop.GetComponent<MeshRenderer>().sharedMaterial = refLeftTop.sharedMaterial;
+                added++;
+            }
+            if (refLeftDirt)
+            {
+                var b = refLeftDirt.bounds;
+                var leftDirt = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                leftDirt.name = "Extension borde izq · tierra";
+                UnityEngine.Object.DestroyImmediate(leftDirt.GetComponent<Collider>());
+                leftDirt.transform.SetParent(groundRoot, false);
+                leftDirt.transform.position = new Vector3(b.min.x - 12.0f, b.center.y, b.center.z);
+                leftDirt.transform.localScale = new Vector3(24.5f, b.size.y, b.size.z);
+                leftDirt.GetComponent<MeshRenderer>().sharedMaterial = refLeftDirt.sharedMaterial;
+                added++;
+            }
+            if (refRightTop)
+            {
+                var b = refRightTop.bounds;
+                var rightTop = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                rightTop.name = "Extension borde der · pasto";
+                UnityEngine.Object.DestroyImmediate(rightTop.GetComponent<Collider>());
+                rightTop.transform.SetParent(groundRoot, false);
+                rightTop.transform.position = new Vector3(b.max.x + 12.0f, b.center.y, b.center.z);
+                rightTop.transform.localScale = new Vector3(24.5f, b.size.y, b.size.z);
+                rightTop.GetComponent<MeshRenderer>().sharedMaterial = refRightTop.sharedMaterial;
+                added++;
+            }
+            if (refRightDirt)
+            {
+                var b = refRightDirt.bounds;
+                var rightDirt = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                rightDirt.name = "Extension borde der · tierra";
+                UnityEngine.Object.DestroyImmediate(rightDirt.GetComponent<Collider>());
+                rightDirt.transform.SetParent(groundRoot, false);
+                rightDirt.transform.position = new Vector3(b.max.x + 12.0f, b.center.y, b.center.z);
+                rightDirt.transform.localScale = new Vector3(24.5f, b.size.y, b.size.z);
+                rightDirt.GetComponent<MeshRenderer>().sharedMaterial = refRightDirt.sharedMaterial;
+                added++;
+            }
+
+            // Hide ugly raw grey boundary wall pillars at the left/right edges (invisible collision stays intact!)
+            foreach (var mr in allRenderers)
+            {
+                if (!mr) continue;
+                var go = mr.gameObject;
+                float x = go.transform.position.x;
+                if ((x < 1.2f || x > 235.5f) && Mathf.Abs(go.transform.position.z) < 2.5f && mr.bounds.size.y > 3.5f)
+                {
+                    var mat = mr.sharedMaterial;
+                    bool isGrey = !mat || mat.name == "Lit" || mat.name.Contains("Default")
+                        || (!mat.HasProperty("_BaseMap") || mat.GetTexture("_BaseMap") == null);
+                    if (isGrey)
+                    {
+                        mr.enabled = false;
+                        EditorUtility.SetDirty(mr);
+                    }
+                }
+            }
         }
 
         // 1. Expand every existing "Pradera de fondo" backward to Z = +17 (keeping dark forest soil backing so Grass1 blends seamlessly!)
@@ -746,8 +871,8 @@ public static class VillageNightAndFortressSetup
             }
         }
 
-        // B. Other fortress sections ("Fortaleza_entrada", "Fortaleza_corredor", "Fortaleza · cuerpo de guardia")
-        foreach (string fname in new[] { "Fortaleza_entrada", "Fortaleza_corredor", "Fortaleza · cuerpo de guardia" })
+        // B. Other fortress sections ("Fortaleza · cuerpo de guardia") — NOTE: Fortaleza_entrada & Fortaleza_corredor are sloped ramps clad with RockRamp (bridge.glb)!
+        foreach (string fname in new[] { "Fortaleza · cuerpo de guardia" })
         {
             var fObj = GameObject.Find(fname);
             if (!fObj) continue;
@@ -1081,6 +1206,46 @@ public static class VillageNightAndFortressSetup
         return VillageTerrainProfile.Height(Mathf.Clamp(x, 2f, 236f));
     }
 
+    static int CleanUnnecessaryPlaceholderProps()
+    {
+        int removed = 0;
+        var all = UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (var t in all)
+        {
+            if (!t) continue;
+            string n = t.name;
+            // Remove raw Unity primitive market stalls & awnings (Image 1)
+            if (n.Equals("Puesto de mercado", StringComparison.OrdinalIgnoreCase)
+                || n.Equals("Toldo", StringComparison.OrdinalIgnoreCase)
+                || n.Equals("Soporte toldo", StringComparison.OrdinalIgnoreCase))
+            {
+                UnityEngine.Object.DestroyImmediate(t.gameObject);
+                removed++;
+                continue;
+            }
+
+            // Also hide any raw untextured grey Unity Cube sitting as a decorative placeholder block near the village floor
+            var mf = t.GetComponent<MeshFilter>();
+            var mr = t.GetComponent<MeshRenderer>();
+            if (mf && mr && mf.sharedMesh && mf.sharedMesh.name == "Cube"
+                && !t.GetComponent<VillageChest>() && !t.GetComponent<VillageZone>()
+                && !t.GetComponentInParent<VillageHero>() && !t.GetComponentInParent<VillageEnemy>())
+            {
+                var mat = mr.sharedMaterial;
+                bool isDefaultGrey = mat && (mat.name == "Lit" || mat.name.Contains("Default"))
+                    && (!mat.HasProperty("_BaseMap") || mat.GetTexture("_BaseMap") == null);
+                string ln = n.ToLowerInvariant();
+                bool isGameplayFloor = ln.Contains("suelo") || ln.Contains("plataforma") || ln.Contains("muro") || ln.Contains("muralla") || ln.Contains("patio") || ln.Contains("galeria") || ln.Contains("galería") || ln.Contains("rampa") || ln.Contains("puerta") || ln.Contains("colision");
+                if (isDefaultGrey && !isGameplayFloor && t.position.y >= -0.5f && t.position.y <= 3.5f && Mathf.Abs(t.position.z) <= 3.5f)
+                {
+                    UnityEngine.Object.DestroyImmediate(t.gameObject);
+                    removed++;
+                }
+            }
+        }
+        return removed;
+    }
+
     static (int ramps, int veg2) BuildRockRampsAndVegetation()
     {
         int rampsPlaced = 0;
@@ -1107,36 +1272,96 @@ public static class VillageNightAndFortressSetup
             Vector3 nativeSize = MeasureLocalBounds(rampFbx);
             bool highOnPositiveX = DetectRampHighOnPositiveX(rampFbx);
 
-            // 1. Clad Level 1's actual walkable climbing ramps 1:1 on Z = 0 (upright 2D side-view matching bridge.glb!)
-            foreach (string rampName in new[] { "Camino_real_rampa", "Patio_rampa" })
+            // 1. Clad ALL Level 1 walkable climbing ramps (including named ramps, Fortaleza_entrada, Fortaleza_corredor & any tilted slope!) with bridge.glb!
+            var cladded = new HashSet<GameObject>();
+            var allRenders = UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var mr in allRenders)
             {
-                var src = GameObject.Find(rampName);
-                if (!src) continue;
-                var wb = GetWorldBounds(src);
-                if (wb.size.x < 0.5f || wb.size.y < 0.2f) continue;
+                if (!mr) continue;
+                var go = mr.gameObject;
+                if (!go.activeInHierarchy) continue;
+                if (cladded.Contains(go)) continue;
+                if (go.transform.IsChildOf(rampsRoot)) continue;
+                if (go.GetComponentInParent<VillageHero>() || go.GetComponentInParent<VillageEnemy>() || go.GetComponentInParent<VillageChest>())
+                    continue;
 
-                foreach (var mr in src.GetComponentsInChildren<MeshRenderer>(true))
+                string ln = go.name.ToLowerInvariant();
+                float zRot = Mathf.Repeat(go.transform.eulerAngles.z, 360f);
+                bool tiltedSlope = (zRot >= 8f && zRot <= 55f) || (zRot >= 305f && zRot <= 352f);
+                bool isFortressSlope = ln == "fortaleza_entrada" || ln == "fortaleza_corredor";
+                bool namedRamp = ln.Contains("rampa") || ln.Contains("pendiente") || isFortressSlope;
+
+                if (!namedRamp && !tiltedSlope) continue;
+                // Exclude tilted roof decorative beams / trees far behind the playable plane
+                if (!namedRamp && Mathf.Abs(go.transform.position.z) > 2.2f) continue;
+
+                var wb = GetWorldBounds(go);
+                if (wb.size.x < 1.2f || wb.size.y < 0.35f || wb.size.x > 20f) continue;
+
+                cladded.Add(go);
+                mr.enabled = false;
+                EditorUtility.SetDirty(mr);
+
+                if (ln == "fortaleza_corredor")
                 {
-                    mr.enabled = false;
-                    EditorUtility.SetDirty(mr);
+                    // Exact bridge from Umbral del corredor (X=180.0, top Y=3.10) to Sala alta (X=184.0, top Y=4.60)
+                    // Overlapping both stone platforms cleanly with ZERO gap and flush height!
+                    PlaceRockRamp(rampsRoot, rampFbx, rampMat, nativeSize, highOnPositiveX,
+                        "Roca subida · Fortaleza_corredor",
+                        new Vector3(182.0f, 2.75f, -0.06f),
+                        new Vector3(5.8f, 1.88f, 2.95f),
+                        ascendPositiveX: true,
+                        addWalkableCollider: false);
+                    // Solid stone base underneath the ramp so there is no brown void below
+                    var stoneUnderMat = AssetDatabase.LoadAssetAtPath<Material>(StoneWallMatPath) ?? rampMat;
+                    var underBase = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    underBase.name = "Base piedra · Fortaleza_corredor";
+                    UnityEngine.Object.DestroyImmediate(underBase.GetComponent<Collider>());
+                    underBase.transform.SetParent(rampsRoot, false);
+                    underBase.transform.position = new Vector3(182.0f, 1.45f, 0.0f);
+                    underBase.transform.localScale = new Vector3(5.0f, 2.95f, 2.85f);
+                    underBase.GetComponent<MeshRenderer>().sharedMaterial = stoneUnderMat;
                 }
-
-                PlaceRockRamp(rampsRoot, rampFbx, rampMat, nativeSize, highOnPositiveX,
-                    $"Roca subida · {rampName}",
-                    new Vector3(wb.center.x, wb.min.y, wb.center.z),
-                    new Vector3(wb.size.x * 1.03f, wb.size.y * 1.03f, Mathf.Max(wb.size.z, 2.55f)),
-                    ascendPositiveX: true,
-                    addWalkableCollider: false);
+                else if (ln == "fortaleza_entrada")
+                {
+                    // Exact bridge from ground (X=165.5, Y=0) to Sala baja (X=170.0, top Y=1.605)
+                    PlaceRockRamp(rampsRoot, rampFbx, rampMat, nativeSize, highOnPositiveX,
+                        "Roca subida · Fortaleza_entrada",
+                        new Vector3(168.0f, -0.05f, -0.06f),
+                        new Vector3(5.6f, 1.68f, 2.95f),
+                        ascendPositiveX: true,
+                        addWalkableCollider: false);
+                }
+                else
+                {
+                    bool ascendPosX = !tiltedSlope || (zRot >= 8f && zRot <= 55f);
+                    PlaceRockRamp(rampsRoot, rampFbx, rampMat, nativeSize, highOnPositiveX,
+                        $"Roca subida · {go.name}",
+                        new Vector3(wb.center.x, wb.min.y + 0.04f, wb.center.z - 0.08f),
+                        new Vector3(wb.size.x * 1.05f, wb.size.y * 1.04f, Mathf.Max(wb.size.z, 2.75f)),
+                        ascendPositiveX: ascendPosX,
+                        addWalkableCollider: false);
+                }
                 rampsPlaced++;
             }
 
-            // 2. Real walkable stone climbing ramps on Z = 0 (sloping UP cleanly from ground to elevated platforms)
-            //    with sloped BoxCollider so heroes actually walk UP them in 2D side-view!
-            var walkableRamps = new (float x, float len, float height, float depth, bool ascendPosX, string tag)[]
+            // Push continuous brown subsoil wall slightly back so it NEVER z-fights with ramps or fortress stone bases!
+            foreach (var t in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
-                ( 21.8f, 4.4f, 1.35f, 2.55f, true, "Subida tejados"),
-                ( 45.2f, 4.4f, 1.35f, 2.55f, true, "Subida tejado continuo"),
-                (118.4f, 4.8f, 1.45f, 2.55f, true, "Subida galeria molino"),
+                if (!t || !t.name.Contains("Muro tierra")) continue;
+                Vector3 p = t.position;
+                if (p.z < 0.35f)
+                {
+                    t.position = new Vector3(p.x, p.y - 0.08f, 0.42f);
+                    EditorUtility.SetDirty(t);
+                }
+            }
+
+            // 2. ONLY place the functional mossy bridge ramp flush against "Galería baja del Molino" (X=122.0, top Y=1.40).
+            //    Removed decorative ramps at X=21.8 and X=45.2 because they overlapped chests!
+            var walkableRamps = new (float x, float len, float height, float depth, bool ascendPosX, bool collider, string tag)[]
+            {
+                (119.65f, 4.8f, 1.32f, 2.55f, true, true, "Subida galeria molino"),
             };
 
             foreach (var r in walkableRamps)
@@ -1147,7 +1372,7 @@ public static class VillageNightAndFortressSetup
                     new Vector3(r.x, gy - 0.04f, 0f),
                     new Vector3(r.len, r.height, r.depth),
                     r.ascendPosX,
-                    addWalkableCollider: true);
+                    addWalkableCollider: r.collider);
                 rampsPlaced++;
             }
         }
@@ -1192,6 +1417,100 @@ public static class VillageNightAndFortressSetup
         }
 
         return (rampsPlaced, veg2Placed);
+    }
+
+    /// <summary>
+    /// Dresses untextured grey gameplay platforms ("Muralla del camino real", "Patio de combate",
+    /// and any other untextured grey Cube platforms) with FloorRock.fbx while keeping their BoxColliders intact!
+    /// </summary>
+    static int CladUntexturedPlatformsWithFloorRock()
+    {
+        var oldRoot = GameObject.Find(FloorRockPlatformsRootName);
+        if (oldRoot) UnityEngine.Object.DestroyImmediate(oldRoot);
+
+        var floorRockFbx = AssetDatabase.LoadAssetAtPath<GameObject>(FloorRockFbxPath);
+        if (!floorRockFbx) return 0;
+
+        Material floorRockMat = CreateOrUpdatePbrTexturedMat(FloorRockMatPath, FloorRockAlbedoPath, "", 0.0f, 0.20f);
+        var root = new GameObject(FloorRockPlatformsRootName).transform;
+        // FloorRock.fbx exports with its flat underside (1349 coplanar verts) along -Z:
+        // DetectClumpUprightRotation automatically points the flat underside straight DOWN (-Y)
+        // and the mossy platform top straight UP (+Y), showing the sculpted rocky cliff wall to the 2D camera!
+        Quaternion uprightRot = DetectClumpUprightRotation(floorRockFbx, "FloorRock");
+        int placed = 0;
+
+        var allRenders = UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (var mr in allRenders)
+        {
+            if (!mr || !mr.gameObject.activeInHierarchy) continue;
+            var go = mr.gameObject;
+            if (go.transform.IsChildOf(root)) continue;
+            if (go.GetComponentInParent<VillageHero>() || go.GetComponentInParent<VillageEnemy>() || go.GetComponentInParent<VillageChest>())
+                continue;
+
+            string ln = go.name.ToLowerInvariant();
+            bool explicitTarget = ln == "muralla del camino real" || ln == "patio de combate";
+
+            var mf = go.GetComponent<MeshFilter>();
+            var mat = mr.sharedMaterial;
+            bool isUntexturedGreyCube = mf && mf.sharedMesh && mf.sharedMesh.name == "Cube"
+                && mat && (mat.name == "Lit" || mat.name.Contains("Default"))
+                && (!mat.HasProperty("_BaseMap") || mat.GetTexture("_BaseMap") == null)
+                && (ln.Contains("plataforma") || ln.Contains("muralla") || ln.Contains("patio") || ln.Contains("terraza"));
+
+            if (!explicitTarget && !isUntexturedGreyCube) continue;
+
+            var wb = GetWorldBounds(go);
+            if (wb.size.x < 1.5f || wb.size.y < 0.4f || Mathf.Abs(wb.center.z) > 2.5f) continue;
+
+            // Keep solid BoxCollider intact for gameplay; hide only the bare grey box visual!
+            mr.enabled = false;
+            EditorUtility.SetDirty(mr);
+
+            // Tile FloorRock cleanly across wide platforms (~5.2m per rock cliff module) so texture detail stays crisp
+            int tilesX = Mathf.Max(1, Mathf.RoundToInt(wb.size.x / 5.2f));
+            float spanW = wb.size.x / tilesX;
+            for (int i = 0; i < tilesX; i++)
+            {
+                float cx = wb.min.x + spanW * (i + 0.5f);
+                var holder = new GameObject(tilesX > 1 ? $"FloorRock · {go.name} ({i + 1})" : $"FloorRock · {go.name}");
+                holder.transform.SetParent(root, false);
+                holder.transform.position = Vector3.zero;
+                holder.transform.rotation = Quaternion.identity;
+                holder.transform.localScale = Vector3.one;
+
+                var seg = (GameObject)PrefabUtility.InstantiatePrefab(floorRockFbx, holder.transform);
+                seg.name = "Malla FloorRock";
+                foreach (var col in seg.GetComponentsInChildren<Collider>(true))
+                    UnityEngine.Object.DestroyImmediate(col);
+
+                // Apply upright rotation FIRST (flat bottom DOWN, mossy top UP, cliff wall facing 2D camera!)
+                float yaw = (i & 1) == 1 ? 180f : 0f;
+                seg.transform.localPosition = Vector3.zero;
+                seg.transform.localRotation = Quaternion.Euler(0f, yaw, 0f) * uprightRot;
+                seg.transform.localScale = Vector3.one;
+
+                // Measure oriented bounds, then scale holder cleanly to exact platform world bounds!
+                var oriented = ComputeBounds(holder);
+                holder.transform.localScale = new Vector3(
+                    (spanW * 1.05f) / Mathf.Max(0.01f, oriented.size.x),
+                    (wb.size.y * 1.02f) / Mathf.Max(0.01f, oriented.size.y),
+                    (Mathf.Max(wb.size.z, 2.85f) * 1.04f) / Mathf.Max(0.01f, oriented.size.z)
+                );
+
+                var b = ComputeBounds(holder);
+                Vector3 targetTopCenter = new Vector3(cx, wb.max.y + 0.02f, wb.center.z);
+                holder.transform.position += targetTopCenter - new Vector3(b.center.x, b.max.y, b.center.z);
+
+                if (floorRockMat)
+                {
+                    foreach (var r in seg.GetComponentsInChildren<Renderer>(true))
+                        r.sharedMaterial = floorRockMat;
+                }
+                placed++;
+            }
+        }
+        return placed;
     }
 
     static void DisableFoliageShadows(GameObject go)
@@ -1446,15 +1765,15 @@ public static class VillageNightAndFortressSetup
 
         if (addWalkableCollider)
         {
-            // Clean tilted walkable ramp surface collider matching the 2D climb slope
+            // Clean tilted walkable ramp surface collider sitting flush from ground to platform top (ZERO bump/wall!)
             var slopeCol = new GameObject("Colision Rampa");
             slopeCol.transform.SetParent(parent, false);
             float hyp = Mathf.Sqrt(targetSize.x * targetSize.x + targetSize.y * targetSize.y);
             float angDeg = Mathf.Atan2(targetSize.y, targetSize.x) * Mathf.Rad2Deg * (ascendPositiveX ? 1f : -1f);
-            slopeCol.transform.position = bottomCenter + new Vector3(0f, targetSize.y * 0.44f, 0f);
+            slopeCol.transform.position = bottomCenter + new Vector3(0f, targetSize.y * 0.42f, 0f);
             slopeCol.transform.rotation = Quaternion.Euler(0f, 0f, angDeg);
             var box = slopeCol.AddComponent<BoxCollider>();
-            box.size = new Vector3(hyp * 0.96f, 0.24f, targetSize.z);
+            box.size = new Vector3(hyp * 0.98f, 0.14f, targetSize.z);
         }
     }
 
@@ -1543,11 +1862,14 @@ public static class VillageNightAndFortressSetup
     static Material CreateOrUpdatePbrTexturedMat(string matPath, string albedoPath, string normalPath, float metallic, float smoothness)
     {
         // Ensure normal texture is properly configured as NormalMap
-        var normImporter = AssetImporter.GetAtPath(normalPath) as TextureImporter;
-        if (normImporter && normImporter.textureType != TextureImporterType.NormalMap)
+        if (!string.IsNullOrEmpty(normalPath))
         {
-            normImporter.textureType = TextureImporterType.NormalMap;
-            normImporter.SaveAndReimport();
+            var normImporter = AssetImporter.GetAtPath(normalPath) as TextureImporter;
+            if (normImporter && normImporter.textureType != TextureImporterType.NormalMap)
+            {
+                normImporter.textureType = TextureImporterType.NormalMap;
+                normImporter.SaveAndReimport();
+            }
         }
 
         var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
@@ -1562,8 +1884,8 @@ public static class VillageNightAndFortressSetup
             mat.shader = shader;
         }
 
-        var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>(albedoPath);
-        var normal = AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath);
+        var albedo = !string.IsNullOrEmpty(albedoPath) ? AssetDatabase.LoadAssetAtPath<Texture2D>(albedoPath) : null;
+        var normal = !string.IsNullOrEmpty(normalPath) ? AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath) : null;
         if (albedo)
         {
             if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", albedo);

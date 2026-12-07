@@ -54,26 +54,46 @@ namespace Kingdoms.ShootEmUp
             }
             else if (BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline)
             {
-                room = string.IsNullOrWhiteSpace(BattleMatchConfig.RoomCode) ? room : BattleMatchConfig.RoomCode;
+                room = string.IsNullOrWhiteSpace(BattleMatchConfig.RoomCode) ? room : BattleMatchConfig.RoomCode.Trim().ToUpperInvariant();
                 if (BattleMatchConfig.IsHost)
-                    Connect(true);
+                    _ = ConnectHostWithRetry();
                 else
                     _ = ConnectClientWithRetry();
+            }
+        }
+
+        async Task ConnectHostWithRetry()
+        {
+            onlineRequested = true;
+            for (int attempt = 1; attempt <= 6; attempt++)
+            {
+                if (!this || Connected) return;
+                if (await ConnectAsync(true) || !this) return;
+                status = $"Reintentando crear sala {room} ({attempt}/6)...";
+                await Task.Delay(650);
             }
         }
 
         async Task ConnectClientWithRetry()
         {
             onlineRequested = true;
-            status = "Esperando al anfitrión en Nivel 3...";
-            await Task.Delay(900);
-            for (int attempt = 1; attempt <= 6; attempt++)
+            status = $"Conectando con anfitrión en sala {room}...";
+            await Task.Delay(300);
+            for (int attempt = 1; attempt <= 20; attempt++)
             {
                 if (!this || Connected) return;
                 bool ok = await ConnectAsync(false);
                 if (ok || !this) return;
-                status = $"Reconectando con anfitrión ({attempt}/6)...";
-                await Task.Delay(1400);
+                status = $"Esperando sala {room} ({attempt})...";
+                await Task.Delay(750);
+            }
+            // Keep polling calmly every 1.6s as long as the player stays waiting in the online scene
+            while (this && !Connected && BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline && !BattleMatchConfig.IsHost)
+            {
+                status = $"Esperando que el anfitrión abra la sala {room} (Esc: Menú)...";
+                await Task.Delay(1600);
+                if (!this || Connected) return;
+                if (await ConnectAsync(false)) return;
             }
         }
 
@@ -87,7 +107,7 @@ namespace Kingdoms.ShootEmUp
         public async Task<bool> ConnectAsync(bool host)
         {
             if (busy || Connected) return Connected;
-            room = (room ?? "").Trim();
+            room = (room ?? "").Trim().ToUpperInvariant();
             if (room.Length < 3)
             {
                 status = "Escribe un nombre de sala de al menos 3 caracteres";
@@ -119,6 +139,7 @@ namespace Kingdoms.ShootEmUp
                     PlayerCount = 2,
                     EnableClientSessionCreation = false,
                     IsVisible = false,
+                    IsOpen = true,
                     CustomPhotonAppSettings = settings,
                     SceneManager = go.AddComponent<NetworkSceneManagerDefault>()
                 };
@@ -140,14 +161,16 @@ namespace Kingdoms.ShootEmUp
                 else
                 {
                     status = "No se pudo conectar: " + result.ShutdownReason;
-                    onlineRequested = false;
+                    if (!(BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline))
+                        onlineRequested = false;
                     Destroy(go);
                     runner = null;
                 }
             }
             catch (Exception e)
             {
-                onlineRequested = false;
+                if (!(BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline))
+                    onlineRequested = false;
                 status = "Error de conexión: " + e.Message;
                 if (runner) Destroy(runner.gameObject);
                 runner = null;
@@ -181,7 +204,9 @@ namespace Kingdoms.ShootEmUp
         {
             var mgr = ShootEmUpManager.Instance;
             int hostSlot = BattleMatchConfig.LaunchedFromMenu ? BattleMatchConfig.HostHeroSlot : 0;
-            int heroIdx = IsHost ? hostSlot : (1 - hostSlot);
+            int heroIdx = (mgr && (mgr.externalClientMode || mgr.externalHostSimulation))
+                ? Mathf.Clamp(mgr.ActiveLocalHero, 0, 1)
+                : (IsHost ? hostSlot : (1 - hostSlot));
             var myHero = (mgr && mgr.heroes != null && heroIdx < mgr.heroes.Length) ? mgr.heroes[heroIdx] : null;
             var cmd = ShootEmUpInput.SampleCommand(myHero, mgr, Time.fixedDeltaTime, ref cachedAimDeg);
             input.Set(cmd);
@@ -194,18 +219,22 @@ namespace Kingdoms.ShootEmUp
 
         public void OnPlayerLeft(NetworkRunner r, PlayerRef p)
         {
-            status = "Compañero desconectado · partida en pausa";
+            if (IsHost && r && r.SessionInfo.IsValid) r.SessionInfo.IsOpen = true;
+            status = $"Compañero desconectado · esperando en sala {room} (1/2)";
         }
 
         public void OnShutdown(NetworkRunner r, ShutdownReason reason)
         {
             status = "Sesión cerrada: " + reason;
             busy = false;
-            onlineRequested = false;
-            if (ShootEmUpManager.Instance)
+            if (!(BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline))
             {
-                ShootEmUpManager.Instance.externalHostSimulation = false;
-                ShootEmUpManager.Instance.externalClientMode = false;
+                onlineRequested = false;
+                if (ShootEmUpManager.Instance)
+                {
+                    ShootEmUpManager.Instance.externalHostSimulation = false;
+                    ShootEmUpManager.Instance.externalClientMode = false;
+                }
             }
         }
 

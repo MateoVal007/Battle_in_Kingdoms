@@ -6,8 +6,12 @@ public class VillageEnemy : MonoBehaviour
  public int health=60;
  public float originX;
  public bool ranged,whip,daggerThrower,goblin,bomber,bomberAlt;
+ public bool isSiegeSpawned;
  public int shieldHealth;
  public int whipArmorHits;
+ int initialHealth, initialShieldHealth, initialWhipArmorHits;
+ Vector3 initialHome;
+ bool initialCaptured;
  Transform projectileShield;
  public float detectionRange=14,moveSpeed=2.3f,attackRange=1.8f,windup=.45f,cooldown=1.3f;
  public int damage=15;
@@ -22,6 +26,7 @@ public class VillageEnemy : MonoBehaviour
  VillageEnemyVisual animatedVisual;
  VillageDaggerVisual daggerVisual;
  VillageArcherVisual archerVisual;
+ ArcadeFireBurnDeath fireBurnDeath;
  float deathUntil, whipArmorRecoverAt, whipArmorFlashUntil;
  public bool WhipArmorFlashing => Time.time < whipArmorFlashUntil;
  CharacterController motor; Renderer body; MaterialPropertyBlock tint; LineRenderer weapon;
@@ -37,7 +42,17 @@ public class VillageEnemy : MonoBehaviour
  {
   cachedGame = FindAnyObjectByType<VillageGame>();
   home=transform.position;originX=home.x;body=GetComponent<Renderer>();tint=new MaterialPropertyBlock();
-  if (whip) whipArmorHits = 2;
+  if (whip)
+  {
+   health = Mathf.Max(health, 220);
+   damage = Mathf.Max(damage, 24);
+   whipArmorHits = 3;
+  }
+  initialHealth = health;
+  initialShieldHealth = shieldHealth;
+  initialWhipArmorHits = whipArmorHits;
+  initialHome = home;
+  initialCaptured = true;
   var old=GetComponent<Collider>();if(old)old.enabled=ranged;
   motor=gameObject.AddComponent<CharacterController>();motor.height=goblin?1.9f:2;motor.radius=.42f;if(goblin)motor.center=Vector3.down*.05f;
   motor.skinWidth=.03f;motor.stepOffset=.3f;motor.slopeLimit=50;if(ranged)motor.enabled=false;
@@ -123,7 +138,7 @@ public class VillageEnemy : MonoBehaviour
  {
   if(!VillageOnline.CanSimulate)return;
   if(health<=0){if(deathUntil>0&&Time.time>=deathUntil)gameObject.SetActive(false);return;}
-  if(whip && whipArmorHits < 2 && Time.time >= whipArmorRecoverAt) whipArmorHits = 2;
+  if(whip && whipArmorHits < 3 && Time.time >= whipArmorRecoverAt) whipArmorHits = 3;
   if(!ignoredHeroes)IgnoreHeroBlocking();
   if(!IsFrozen)CheckHeroContact();
   if(IsFrozen){State="Congelado";AttackVisual=0;Fall();var at=transform.position;at.x=frozenX;transform.position=at;return;}
@@ -211,6 +226,8 @@ public class VillageEnemy : MonoBehaviour
    if(ranged&&archerVisual&&archerVisual.muzzle){muzzle=archerVisual.muzzle.position;muzzle.z=0;}
    if (ranged && aim.y >= muzzle.y - .5f) return;
    if (!Clear(muzzle, aim)) return;
+   if (daggerThrower) BattleSoundManager.Play(BattleSfx.DaggerThrow, 0.85f);
+   else BattleSoundManager.Play(BattleSfx.ArrowAnimal, 0.65f);
    var projectile = GameObject.CreatePrimitive(PrimitiveType.Sphere);
    projectile.name = daggerThrower ? "Daga del guardia" : "Flecha del arquero";
    projectile.transform.position = muzzle;
@@ -225,6 +242,7 @@ public class VillageEnemy : MonoBehaviour
    VillageEnemyBolt.StyleProjectile(projectile.transform, bolt.velocity, daggerThrower);
    return;
   }
+  BattleSoundManager.Play(whip ? BattleSfx.WhipAttack : BattleSfx.Enemy1Attack, 0.85f);
   var strikeHeroes = VillageHero.Active;
   for(int i=0;i<strikeHeroes.Count;i++)
   {
@@ -285,12 +303,51 @@ public class VillageEnemy : MonoBehaviour
  }
  public void SetHome(Vector3 position)
  {if(motor)motor.enabled=false;transform.position=position;home=position;originX=position.x;frozenUntil=0;Target=null;returning=preparing=false;AttackVisual=0;pauseUntil=nextHit=0;HomeReturns=0;if(motor&&!ranged)motor.enabled=true;Physics.SyncTransforms();}
+ public void ResetEnemy()
+ {
+  if (!initialCaptured)
+  {
+   initialHealth = Mathf.Max(health, whip ? 220 : 60);
+   initialShieldHealth = shieldHealth;
+   initialWhipArmorHits = whip ? 3 : whipArmorHits;
+   initialHome = home.sqrMagnitude > 0.001f ? home : transform.position;
+   initialCaptured = true;
+  }
+  gameObject.SetActive(true);
+  health = initialHealth;
+  shieldHealth = initialShieldHealth;
+  whipArmorHits = initialWhipArmorHits;
+  deathUntil = 0f;
+  whipArmorRecoverAt = 0f;
+  whipArmorFlashUntil = 0f;
+  frozenUntil = 0f;
+  Target = null;
+  returning = false;
+  preparing = false;
+  AttackVisual = 0f;
+  pauseUntil = 0f;
+  nextHit = 0f;
+  HomeReturns = 0;
+  State = "Patrulla";
+  Facing = -1f;
+  patrolDirection = 1f;
+  vertical = 0f;
+  fireBurnDeath?.Restore();
+  if (projectileShield) projectileShield.gameObject.SetActive(shieldHealth > 0);
+  SetHome(initialHome);
+  IgnoreHeroBlocking();
+ }
+ public void RestoreVisualOnRemoteRevive()
+ {
+  fireBurnDeath?.Restore();
+ }
  public void ApplyRemote(float facing,float action,float frozen=0){Facing=facing;AttackVisual=action;frozenUntil=Time.time+Mathf.Max(0,frozen);}
  public void HitProjectile(int amount, bool ice, float direction)
  {
   if (!VillageOnline.CanSimulate || health <= 0) return;
   if (daggerThrower && shieldHealth > 0 && direction * Facing < 0)
   {
+   BattleSoundManager.Play(BattleSfx.ShieldImpact, 0.85f);
    shieldHealth = Mathf.Max(0, shieldHealth - amount);
    if (shieldHealth == 0)
    {
@@ -307,24 +364,37 @@ public class VillageEnemy : MonoBehaviour
   if(!VillageOnline.CanSimulate||health<=0)return;
   if (whip && whipArmorHits > 0 && amount < 900)
   {
+   BattleSoundManager.Play(BattleSfx.ShieldImpact, 0.9f);
    whipArmorHits--;
-   whipArmorRecoverAt = Time.time + 4.5f;
+   whipArmorRecoverAt = Time.time + 4.2f;
    whipArmorFlashUntil = Time.time + 0.24f;
    SpawnArmorClangSpark();
-   var game = FindAnyObjectByType<VillageGame>();
+   var game = cachedGame ? cachedGame : FindAnyObjectByType<VillageGame>();
    if (game)
     game.notice = whipArmorHits > 0
-     ? "Armadura pesada absorbe el golpe · 1 golpe más para romper su guardia"
+     ? $"Armadura pesada absorbe el golpe · {whipArmorHits} golpe(s) más para romper su guardia"
      : "¡Armadura agrietada! El siguiente golpe le hará daño";
    return;
   }
-  if (whip) whipArmorRecoverAt = Time.time + 4.5f;
+  if (whip)
+  {
+   whipArmorRecoverAt = Time.time + 4.2f;
+   if (amount < 900) amount = Mathf.Max(5, Mathf.RoundToInt(amount * 0.78f));
+  }
   health=Mathf.Max(0,health-amount);
   if(ice&&health>0&&CanFreeze){frozenUntil=Time.time+FreezeDuration;frozenX=transform.position.x;preparing=false;AttackVisual=0;nextHit=Mathf.Max(nextHit,frozenUntil+.15f);State="Congelado";}
   if(health==0)
   {
+   BattleSoundManager.Play(BattleSfx.DeadEnemy, 0.85f);
    preparing=false;AttackVisual=0;
-   if(animatedVisual||daggerVisual||archerVisual){deathUntil=Time.time+VillageEnemyVisual.FallDuration;if(motor)motor.enabled=false;}
+   if(animatedVisual||daggerVisual||archerVisual)
+   {
+    deathUntil=Time.time+ArcadeFireBurnDeath.DefaultDuration;
+    if(motor)motor.enabled=false;
+    var visRoot = animatedVisual ? animatedVisual.gameObject : daggerVisual ? daggerVisual.gameObject : archerVisual.gameObject;
+    if (!fireBurnDeath) fireBurnDeath = gameObject.AddComponent<ArcadeFireBurnDeath>();
+    fireBurnDeath.Begin(visRoot, ArcadeFireBurnDeath.DefaultDuration);
+   }
    else gameObject.SetActive(false);
   }
  }

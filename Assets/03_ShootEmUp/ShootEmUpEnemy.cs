@@ -65,11 +65,16 @@ namespace Kingdoms.ShootEmUp
         Renderer[] renderers;
         GameObject spawnedVisual;
         bool hasAerialToadVisual;
+        bool hasMachineSerpentVisual;
+        ShootEmUpToadBurnEffect toadBurnEffect;
+        ArcadeFireBurnDeath groundFireBurn;
+        ShootEmUpDragonVFX dragonVfx;
         Animator groundAnim;
         string groundAnimState;
         float attackAnimUntil;
         float shootAnimUntil;
         float hitAnimUntil;
+        float nextHitAnimAt;
         float deathFinishAt;
         bool dyingVisual;
         bool queuedRangedGroundShot;
@@ -100,8 +105,25 @@ namespace Kingdoms.ShootEmUp
 
             if (kind == EnemyKind.DragonBoss)
             {
-                // Make the Final Cyber-Dragon Boss unmistakably huge & glowing in the space arena!
-                transform.localScale = Vector3.one * 1.24f;
+                // Replace legacy primitive Dragon Boss with the rigged, animated 3D BossDragon + Inferno/Molten shaders!
+                var dragonPrefab = Resources.Load<GameObject>("BossDragonVisual");
+                if (dragonPrefab)
+                {
+                    for (int i = 0; i < transform.childCount; i++)
+                    {
+                        var ch = transform.GetChild(i);
+                        if (ch && ch.name != "AuraLuzDragon") ch.gameObject.SetActive(false);
+                    }
+                    foreach (var r in GetComponents<Renderer>()) r.enabled = false;
+
+                    spawnedVisual = Instantiate(dragonPrefab, transform, false);
+                    spawnedVisual.transform.localPosition = Vector3.zero;
+                    spawnedVisual.transform.localRotation = Quaternion.identity;
+                    dragonVfx = spawnedVisual.GetComponent<ShootEmUpDragonVFX>();
+                    if (dragonVfx) dragonJaw = dragonVfx.JawTransform;
+                }
+
+                transform.localScale = Vector3.one * (dragonVfx ? 1.0f : 1.24f);
                 if (!transform.Find("AuraLuzDragon"))
                 {
                     var lgo = new GameObject("AuraLuzDragon");
@@ -128,6 +150,7 @@ namespace Kingdoms.ShootEmUp
                     foreach (var v in spawnedVisual.GetComponentsInChildren<VillageDaggerVisual>(true)) v.enabled = false;
                     groundAnim = spawnedVisual.GetComponentInChildren<Animator>(true);
                     if (groundAnim) groundAnim.applyRootMotion = false;
+                    groundFireBurn = gameObject.AddComponent<ArcadeFireBurnDeath>();
                     foreach (var r in GetComponents<Renderer>()) r.enabled = false;
                 }
             }
@@ -148,6 +171,28 @@ namespace Kingdoms.ShootEmUp
                     float sc = kind == EnemyKind.SkyGunner ? 1.18f : 0.96f;
                     spawnedVisual.transform.localScale = Vector3.one * sc;
                     hasAerialToadVisual = true;
+                    toadBurnEffect = gameObject.AddComponent<ShootEmUpToadBurnEffect>();
+                    groundAnim = spawnedVisual.GetComponentInChildren<Animator>(true);
+                    if (groundAnim)
+                    {
+                        groundAnim.applyRootMotion = false;
+                        groundAnim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    }
+                }
+            }
+            else if (kind == EnemyKind.ChamberSerpent)
+            {
+                var prefab = Resources.Load<GameObject>("EnemyMachineVisual");
+                if (prefab)
+                {
+                    for (int i = 0; i < transform.childCount; i++)
+                        transform.GetChild(i).gameObject.SetActive(false);
+                    foreach (var r in GetComponents<Renderer>()) r.enabled = false;
+
+                    spawnedVisual = Instantiate(prefab, transform, false);
+                    spawnedVisual.transform.localPosition = new Vector3(0f, -0.50f, 0f);
+                    spawnedVisual.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                    hasMachineSerpentVisual = true;
                     groundAnim = spawnedVisual.GetComponentInChildren<Animator>(true);
                     if (groundAnim)
                     {
@@ -157,9 +202,11 @@ namespace Kingdoms.ShootEmUp
                 }
             }
 
-            renderers = hasAerialToadVisual && spawnedVisual
-                ? spawnedVisual.GetComponentsInChildren<Renderer>(true)
-                : GetComponentsInChildren<Renderer>(true);
+            renderers = dragonVfx && spawnedVisual
+                ? spawnedVisual.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                : ((hasAerialToadVisual || hasMachineSerpentVisual) && spawnedVisual
+                    ? spawnedVisual.GetComponentsInChildren<Renderer>(true)
+                    : GetComponentsInChildren<Renderer>(true));
             IgnoreHeroBlocking();
             ResetEnemy();
         }
@@ -207,6 +254,9 @@ namespace Kingdoms.ShootEmUp
             hitAnimUntil = 0f;
             deathFinishAt = 0f;
             dyingVisual = false;
+            toadBurnEffect?.RestoreOriginal();
+            groundFireBurn?.Restore();
+            dragonVfx?.ResetVisual();
             queuedRangedGroundShot = false;
             isMovingGround = false;
             groundAnimState = null;
@@ -216,12 +266,15 @@ namespace Kingdoms.ShootEmUp
             transform.localRotation = Quaternion.identity;
             if (hasAerialToadVisual && spawnedVisual)
                 spawnedVisual.transform.localRotation = Quaternion.Euler(0f, toadFacingDir > 0f ? 90f : -90f, 0f);
+            if (hasMachineSerpentVisual && spawnedVisual)
+                spawnedVisual.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
             nextActionAt = Time.time + Random.Range(0.4f, fireInterval * 0.8f);
             gameObject.SetActive(true);
             // Rear-ambush pursuers stay completely invisible until they swoop cleanly in from the LEFT edge behind the heroes!
             SetRenderersVisible(!attackFromBehind);
             UpdateGroundAnimation();
             UpdateAerialToadAnimation();
+            UpdateMachineSerpentAnimation();
             UpdateTint();
         }
 
@@ -243,6 +296,12 @@ namespace Kingdoms.ShootEmUp
             if (kind != EnemyKind.DragonBoss) return;
 
             bool enraged = Health <= maxHealth / 2;
+            if (dragonVfx)
+            {
+                if (Alive && manager && manager.Mode == LevelMode.Flight && Mathf.Abs(transform.position.x - manager.ScrollX) < 28f)
+                    dragonVfx.SyncState(windingUp, enraged, lockedAimDir, dt);
+                return;
+            }
             float t = activeTime > 0f ? activeTime : Time.time;
 
             // Flap huge articulated dragon wings
@@ -280,12 +339,37 @@ namespace Kingdoms.ShootEmUp
             if (hp < prevHp) hitAnimUntil = Time.time + 0.28f;
             if (windup && !wasWinding) attackAnimUntil = Time.time + Mathf.Max(0.42f, windupDuration + 0.15f);
             if (!windup && wasWinding && hp > 0) shootAnimUntil = Time.time + 0.56f;
-            if (hasAerialToadVisual && hp <= 0 && active) dyingVisual = true;
-            else if (hp > 0) dyingVisual = false;
-            if (wasActive && !active && hp <= 0 && IsBoss)
+            if ((hasAerialToadVisual || (kind == EnemyKind.GroundBeatEmUp && spawnedVisual)) && hp <= 0 && active)
             {
-                Color accent = kind == EnemyKind.DragonBoss ? new Color(1.0f, 0.58f, 0.15f) : new Color(1.0f, 0.30f, 0.50f);
-                ShootEmUpCoreExplosion.Spawn(Center, kind == EnemyKind.DragonBoss ? 9.2f : 7.2f, accent, kind == EnemyKind.DragonBoss ? 3.0f : 2.65f);
+                if (!dyingVisual)
+                {
+                    dyingVisual = true;
+                    if (hasAerialToadVisual) toadBurnEffect?.BeginBurn(spawnedVisual);
+                    else groundFireBurn?.Begin(spawnedVisual, ArcadeFireBurnDeath.DefaultDuration);
+                }
+            }
+            else if (hp > 0 && dyingVisual)
+            {
+                dyingVisual = false;
+                toadBurnEffect?.RestoreOriginal();
+                groundFireBurn?.Restore();
+            }
+            if (wasActive && !active && hp <= 0)
+            {
+                if (IsBoss)
+                {
+                    Color accent = kind == EnemyKind.DragonBoss ? new Color(1.0f, 0.58f, 0.15f) : new Color(1.0f, 0.30f, 0.50f);
+                    ShootEmUpCoreExplosion.Spawn(Center, kind == EnemyKind.DragonBoss ? 9.2f : 7.2f, accent, kind == EnemyKind.DragonBoss ? 3.0f : 2.65f);
+                }
+                else if (dragonVfx && kind == EnemyKind.DragonBoss)
+                {
+                    dyingVisual = true;
+                    dragonVfx.TriggerDeath(Center);
+                }
+                else if (!hasAerialToadVisual && kind != EnemyKind.GroundBeatEmUp)
+                {
+                    ShootEmUpMiniExplosion.Spawn(Center, kind == EnemyKind.SkyGunner ? 1.65f : 1.25f, 0.40f);
+                }
             }
             if (wasActive != active) gameObject.SetActive(active);
             if (active && attackFromBehind)
@@ -309,7 +393,7 @@ namespace Kingdoms.ShootEmUp
                 transform.localRotation = Quaternion.identity;
                 spawnedVisual.transform.localRotation = Quaternion.Euler(0f, toadFacingDir > 0f ? 90f : -90f, 0f);
             }
-            else if (spawnedVisual && isMovingGround)
+            else if (spawnedVisual && kind == EnemyKind.GroundBeatEmUp && isMovingGround)
             {
                 spawnedVisual.transform.localRotation = Quaternion.Euler(0f, dx > 0f ? 90f : -90f, 0f);
             }
@@ -321,6 +405,7 @@ namespace Kingdoms.ShootEmUp
             }
             UpdateGroundAnimation();
             UpdateAerialToadAnimation();
+            UpdateMachineSerpentAnimation();
             UpdateTint();
         }
 
@@ -331,11 +416,13 @@ namespace Kingdoms.ShootEmUp
             {
                 if (!manager || manager.externalClientMode)
                 {
+                    UpdateGroundAnimation();
                     UpdateAerialToadAnimation();
                     return;
                 }
-                // Forgotten Worlds dramatic airborne death tumble before vanishing!
-                transform.position += new Vector3(-toadFacingDir * 2.2f, -3.4f, 0f) * Time.deltaTime;
+                if (hasAerialToadVisual)
+                    transform.position += new Vector3(-toadFacingDir * 2.2f, -3.4f, 0f) * Time.deltaTime;
+                UpdateGroundAnimation();
                 UpdateAerialToadAnimation();
                 if (Time.time >= deathFinishAt)
                 {
@@ -344,15 +431,15 @@ namespace Kingdoms.ShootEmUp
                 }
                 return;
             }
-            if (!Alive || !manager || manager.externalClientMode || manager.WaitingForOnlinePartner) return;
+            if (!Alive || !manager || manager.externalClientMode || manager.WaitingForOnlinePartner || manager.InStartGrace || ShootEmUpIntroDialogue.IsBlockingSimulation) return;
             if (manager.Mode == LevelMode.Victory || manager.Mode == LevelMode.Defeat
                 || manager.Mode == LevelMode.TransitionToFlight || manager.Mode == LevelMode.TransitionToFoot)
                 return;
 
-            // Keep ground enemies strictly out of Flight mode, and aerial/boss enemies strictly out of OnFoot mode!
+            // Keep ground enemies strictly out of Flight mode, and aerial/turret/boss enemies strictly out of OnFoot mode!
             if (manager.Mode == LevelMode.Flight && (kind == EnemyKind.GroundBeatEmUp || kind == EnemyKind.ChamberSerpent))
                 return;
-            if (manager.Mode == LevelMode.OnFoot && (kind == EnemyKind.SkyDrone || kind == EnemyKind.SkyGunner || IsBoss))
+            if (manager.Mode == LevelMode.OnFoot && (kind == EnemyKind.SkyDrone || kind == EnemyKind.SkyGunner || kind == EnemyKind.FortressTurret || IsBoss))
                 return;
             // During a dedicated Boss Arena fight, normal escort minions NEVER interfere!
             if (!IsBoss && manager.BossEncounterLocked)
@@ -612,15 +699,41 @@ namespace Kingdoms.ShootEmUp
             spawnedVisual.transform.localRotation = Quaternion.Euler(0f, toadFacingDir > 0f ? 90f : -90f, 0f);
         }
 
-        // Legendary Wings closed-chamber sentinel: bobs on upper/lower tiers and fires telegraphed horizontal bolts
+        void UpdateMachineSerpentAnimation()
+        {
+            if (!hasMachineSerpentVisual || !groundAnim) return;
+            string targetState;
+            if (dyingVisual || !Alive) targetState = "Death";
+            else if (Time.time < shootAnimUntil) targetState = "Shoot";
+            else if (Time.time < hitAnimUntil) targetState = "Hit";
+            else targetState = "Idle";
+
+            if (groundAnimState == targetState) return;
+            if (groundAnimState == null || targetState == "Death" || targetState == "Shoot" || targetState == "Hit")
+                groundAnim.Play(targetState, 0, 0f);
+            else
+                groundAnim.CrossFadeInFixedTime(targetState, 0.08f, 0, 0f);
+            groundAnimState = targetState;
+        }
+
+        // Legendary Wings closed-chamber sentinel: cyber-cobra turret mounted on platform tiers
         void TickChamberSerpent(float dt, ShootEmUpHero target)
         {
-            float bob = Mathf.Sin(activeTime * 3.4f) * 0.14f;
-            transform.position = new Vector3(spawnPos.x, spawnPos.y + bob, 0f);
-
             Vector3 diff = (target.transform.position + Vector3.up) - Center;
             float dir = diff.x >= 0f ? 1f : -1f;
-            transform.localRotation = Quaternion.Euler(0f, dir > 0f ? 0f : 180f, 0f);
+
+            if (hasMachineSerpentVisual && spawnedVisual)
+            {
+                transform.position = spawnPos;
+                transform.localRotation = Quaternion.identity;
+                spawnedVisual.transform.localRotation = Quaternion.Euler(0f, dir > 0f ? -90f : 90f, 0f);
+            }
+            else
+            {
+                float bob = Mathf.Sin(activeTime * 3.4f) * 0.14f;
+                transform.position = new Vector3(spawnPos.x, spawnPos.y + bob, 0f);
+                transform.localRotation = Quaternion.Euler(0f, dir > 0f ? 0f : 180f, 0f);
+            }
 
             if (!windingUp && Time.time >= nextActionAt && Mathf.Abs(diff.y) < 3.2f && Mathf.Abs(diff.x) < 14f)
             {
@@ -633,8 +746,14 @@ namespace Kingdoms.ShootEmUp
             {
                 windingUp = false;
                 nextActionAt = Time.time + fireInterval;
-                ShootEmUpProjectile.Spawn(Center + new Vector3(lockedAimDir.x * 0.8f, 0f, 0f), lockedAimDir * 10.5f, damage, false, false, 0.34f, manager.enemyShotMat, styleId: 3);
+                shootAnimUntil = Time.time + 0.65f;
+                BattleSoundManager.Play(BattleSfx.MachineShoot, 0.72f, 0.06f, 0.12f);
+                Vector3 muzzle = hasMachineSerpentVisual
+                    ? Center + new Vector3(lockedAimDir.x * 0.85f, 0.35f, 0f)
+                    : Center + new Vector3(lockedAimDir.x * 0.8f, 0f, 0f);
+                ShootEmUpProjectile.Spawn(muzzle, lockedAimDir * 10.5f, damage, false, false, 0.34f, manager.enemyShotMat, styleId: 4);
             }
+            UpdateMachineSerpentAnimation();
         }
 
         // Forgotten Worlds dome turret mounted on fortress steps: tracks player 360°, telegraphs, shoots!
@@ -661,7 +780,8 @@ namespace Kingdoms.ShootEmUp
             {
                 windingUp = false;
                 nextActionAt = Time.time + fireInterval;
-                ShootEmUpProjectile.Spawn(Center + new Vector3(lockedAimDir.x, lockedAimDir.y, 0f) * 0.9f, lockedAimDir * 11.5f, damage, false, false, 0.34f, manager.enemyShotMat, styleId: 3);
+                BattleSoundManager.Play(BattleSfx.MachineShoot, 0.78f, 0.05f, 0.12f);
+                ShootEmUpProjectile.Spawn(Center + new Vector3(lockedAimDir.x, lockedAimDir.y, 0f) * 0.9f, lockedAimDir * 11.5f, damage, false, false, 0.34f, manager.enemyShotMat, styleId: 4);
             }
         }
 
@@ -689,6 +809,8 @@ namespace Kingdoms.ShootEmUp
                 windingUp = false;
                 nextActionAt = Time.time + fireInterval;
                 shootAnimUntil = Time.time + 0.56f;
+                if (!hasAerialToadVisual)
+                    BattleSoundManager.Play(BattleSfx.MachineShoot, 0.65f, 0.08f, 0.14f);
                 Vector3 muzzle = hasAerialToadVisual
                     ? Center + new Vector3(toadFacingDir * 0.72f, 0.14f, 0f)
                     : Center;
@@ -748,6 +870,8 @@ namespace Kingdoms.ShootEmUp
                 windingUp = false;
                 nextActionAt = Time.time + fireInterval;
                 shootAnimUntil = Time.time + 0.56f;
+                if (!hasAerialToadVisual)
+                    BattleSoundManager.Play(BattleSfx.MachineShoot, 0.75f, 0.06f, 0.15f);
                 Vector3 muzzleBase = hasAerialToadVisual
                     ? Center + new Vector3(toadFacingDir * 0.88f, 0.16f, 0f)
                     : Center;
@@ -782,11 +906,12 @@ namespace Kingdoms.ShootEmUp
             {
                 windingUp = false;
                 nextActionAt = Time.time + (enraged ? fireInterval * 0.78f : fireInterval);
+                BattleSoundManager.Play(BattleSfx.MachineShoot, 0.88f, 0.04f, 0.15f);
                 float[] angles = enraged ? new[] { -44f, -26f, -12f, 0f, 12f, 26f, 44f } : new[] { -34f, -17f, 0f, 17f, 34f };
                 foreach (float deg in angles)
                 {
                     Vector2 d = Rotate2D(lockedAimDir, deg);
-                    ShootEmUpProjectile.Spawn(Center + new Vector3(d.x, d.y, 0f) * 1.4f, d * (enraged ? 12.2f : 11f), damage, false, false, 0.42f, manager.enemyShotMat, styleId: 3);
+                    ShootEmUpProjectile.Spawn(Center + new Vector3(d.x, d.y, 0f) * 1.4f, d * (enraged ? 12.2f : 11f), damage, false, false, 0.42f, manager.enemyShotMat, styleId: 5);
                 }
             }
         }
@@ -817,29 +942,46 @@ namespace Kingdoms.ShootEmUp
             if (windingUp && Time.time >= windupEndAt)
             {
                 windingUp = false;
-                nextActionAt = Time.time + (enraged ? fireInterval * 0.76f : fireInterval);
+                nextActionAt = Time.time + (enraged ? fireInterval * 0.74f : fireInterval);
                 Vector3 mouthPos = dragonJaw ? dragonJaw.position : (Center + Vector3.left * 2.2f);
                 dragonPatternIndex++;
 
-                if (dragonPatternIndex % 2 == 0)
+                int skill = dragonPatternIndex % 3;
+                if (skill == 2)
                 {
-                    // Sweeping fire-plasma fan barrage
+                    // SKILL 2: Sweeping Roar Barrage + volumetric inferno breath cone!
+                    dragonVfx?.TriggerFireBreath(lockedAimDir, isBarrage: true, enraged: enraged);
                     float[] angles = enraged
-                        ? new[] { -42f, -28f, -14f, 0f, 14f, 28f, 42f }
-                        : new[] { -32f, -16f, 0f, 16f, 32f };
+                        ? new[] { -44f, -30f, -15f, 0f, 15f, 30f, 44f }
+                        : new[] { -34f, -17f, 0f, 17f, 34f };
                     foreach (float deg in angles)
                     {
                         Vector2 d = Rotate2D(lockedAimDir, deg);
-                        ShootEmUpProjectile.Spawn(mouthPos + new Vector3(d.x, d.y, 0f) * 0.6f, d * (enraged ? 13.0f : 11.2f), damage, false, false, 0.44f, manager.enemyShotMat, styleId: 3);
+                        ShootEmUpProjectile.Spawn(mouthPos + new Vector3(d.x, d.y, 0f) * 0.55f, d * (enraged ? 13.4f : 11.4f), damage, false, false, 0.46f, manager.enemyShotMat, styleId: 6);
+                    }
+                }
+                else if (skill == 0)
+                {
+                    // SKILL 3: Hellfire Nova Shockwave Ring + radial volcanic fireball burst!
+                    dragonVfx?.TriggerFireBreath(lockedAimDir, isBarrage: true, enraged: true);
+                    ShootEmUpDragonVFX.SpawnHellfireShockwave(Center, enraged ? 11.0f : 8.4f, 0.75f, enraged);
+                    int spokes = enraged ? 12 : 8;
+                    float baseAng = activeTime * 35f;
+                    for (int i = 0; i < spokes; i++)
+                    {
+                        float deg = baseAng + (360f / spokes) * i;
+                        Vector2 d = Rotate2D(Vector2.left, deg);
+                        ShootEmUpProjectile.Spawn(mouthPos + new Vector3(d.x, d.y, 0f) * 0.5f, d * (enraged ? 11.6f : 9.8f), damage + 2, false, false, 0.44f, manager.enemyShotMat, styleId: 6);
                     }
                 }
                 else
                 {
-                    // Focused triple dragon-flame burst straight at the hero
+                    // SKILL 1: Focused Inferno Breath + Triple Dragon-Flame Spear Burst straight at the hero!
+                    dragonVfx?.TriggerFireBreath(lockedAimDir, isBarrage: false, enraged: enraged);
                     foreach (float deg in new[] { -9f, 0f, 9f })
                     {
                         Vector2 d = Rotate2D(lockedAimDir, deg);
-                        ShootEmUpProjectile.Spawn(mouthPos + new Vector3(d.x, d.y, 0f) * 0.6f, d * (enraged ? 15.2f : 13.2f), damage + 3, false, false, 0.50f, manager.enemyShotMat, styleId: 3);
+                        ShootEmUpProjectile.Spawn(mouthPos + new Vector3(d.x, d.y, 0f) * 0.55f, d * (enraged ? 15.4f : 13.4f), damage + 3, false, false, 0.52f, manager.enemyShotMat, styleId: 6);
                     }
                 }
             }
@@ -857,7 +999,12 @@ namespace Kingdoms.ShootEmUp
             if (!Alive) return;
             Health = Mathf.Max(0, Health - amount);
             hitFlashUntil = Time.time + 0.12f;
-            hitAnimUntil = Time.time + 0.28f;
+            if (Time.time >= nextHitAnimAt)
+            {
+                hitAnimUntil = Time.time + 0.28f;
+                nextHitAnimAt = Time.time + 2.8f;
+            }
+            if (Alive && dragonVfx) dragonVfx.TriggerHit();
 
             if (freeze && !IsBoss)
             {
@@ -867,21 +1014,45 @@ namespace Kingdoms.ShootEmUp
 
             if (!Alive)
             {
+                BattleSoundManager.Play(BattleSfx.DeadEnemy, IsBoss ? 1.0f : 0.80f);
                 manager.AddScore(kind == EnemyKind.DragonBoss ? 6000 : kind == EnemyKind.FortressCore ? 2500 : kind == EnemyKind.FortressTurret ? 350 : 200);
                 if (kind == EnemyKind.FortressCore)
                     manager.OnFortressCoreDestroyed(Center);
                 else if (kind == EnemyKind.DragonBoss)
                     manager.OnDragonBossDefeated(Center);
 
-                if (hasAerialToadVisual)
+                if (hasAerialToadVisual || hasMachineSerpentVisual || (kind == EnemyKind.GroundBeatEmUp && spawnedVisual) || (kind == EnemyKind.DragonBoss && dragonVfx))
                 {
                     windingUp = false;
                     dyingVisual = true;
-                    deathFinishAt = Time.time + 0.72f;
+                    if (kind == EnemyKind.DragonBoss && dragonVfx)
+                    {
+                        deathFinishAt = Time.time + 1.85f;
+                        dragonVfx.TriggerDeath(Center);
+                    }
+                    else if (hasMachineSerpentVisual)
+                    {
+                        deathFinishAt = Time.time + 1.05f;
+                        ShootEmUpMiniExplosion.Spawn(Center, 1.35f, 0.42f);
+                    }
+                    else if (hasAerialToadVisual)
+                    {
+                        deathFinishAt = Time.time + ShootEmUpToadBurnEffect.TotalDuration;
+                        toadBurnEffect?.BeginBurn(spawnedVisual);
+                    }
+                    else
+                    {
+                        deathFinishAt = Time.time + ArcadeFireBurnDeath.DefaultDuration;
+                        groundFireBurn?.Begin(spawnedVisual, ArcadeFireBurnDeath.DefaultDuration);
+                    }
+                    UpdateGroundAnimation();
                     UpdateAerialToadAnimation();
+                    UpdateMachineSerpentAnimation();
                 }
                 else
                 {
+                    if (!IsBoss)
+                        ShootEmUpMiniExplosion.Spawn(Center, kind == EnemyKind.SkyGunner ? 1.65f : 1.25f, 0.40f);
                     gameObject.SetActive(false);
                 }
             }
@@ -902,7 +1073,7 @@ namespace Kingdoms.ShootEmUp
 
         void UpdateTint()
         {
-            if (renderers == null || renderers.Length == 0) return;
+            if (dyingVisual || renderers == null || renderers.Length == 0) return;
             bool tinted = IsFrozen || Time.time < hitFlashUntil || windingUp;
             if (!tinted)
             {

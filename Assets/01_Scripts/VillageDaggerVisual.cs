@@ -6,7 +6,7 @@ public sealed class VillageDaggerVisual : MonoBehaviour
     public GameObject shield;
     public const float FallDuration = 1.3f;
     int previousHealth, previousShield;
-    float previousAttack, holdUntil;
+    float previousAttack, holdUntil, nextHitAnimAt;
     Vector3 previousPosition;
     string state;
     bool initialized;
@@ -25,7 +25,7 @@ public sealed class VillageDaggerVisual : MonoBehaviour
         if(enemy.shieldHealth<previousShield&&enemy.shieldHealth>0)
         {Play("ShieldImpact",true);holdUntil=Time.time+.37f;}
         if(enemy.health<=0)Play("Fall");
-        else if(enemy.health<previousHealth){Play("Hit",true);holdUntil=Time.time+.4f;}
+        else if(enemy.health<previousHealth && Time.time>=nextHitAnimAt){Play("Hit",true);holdUntil=Time.time+.38f;nextHitAnimAt=Time.time+2.6f;}
         else if(enemy.AttackVisual>0&&previousAttack<=0)
         {Play("Throw",true);holdUntil=Time.time+enemy.windup+.22f;}
         else if(Time.time>=holdUntil)Play(movement>.0005f?"Walk":"Idle");
@@ -38,6 +38,6 @@ public sealed class VillageDaggerVisual : MonoBehaviour
         else animator.CrossFadeInFixedTime(next,.08f,0,0);
         state=next;
     }
-    void OnEnable(){initialized=false;state=null;holdUntil=previousAttack=0;}
+    void OnEnable(){initialized=false;state=null;holdUntil=previousAttack=nextHitAnimAt=0;}
 }
 

@@ -54,7 +54,7 @@ namespace Kingdoms.Menu
         void Update()
         {
             if (!InRoom || launching || Time.time < nextPollProps) return;
-            nextPollProps = Time.time + 0.35f;
+            nextPollProps = Time.time + 0.10f;
 
             // Synchronize room properties (chosen level, character split, and match start trigger!)
             var info = runner.SessionInfo;
@@ -74,10 +74,10 @@ namespace Kingdoms.Menu
             }
         }
 
-        Fusion.Photon.Realtime.FusionAppSettings BuildSettings()
+        Fusion.Photon.Realtime.FusionAppSettings BuildSettings(string appVersion = null)
         {
             var settings = Fusion.Photon.Realtime.PhotonAppSettings.Global.AppSettings.GetCopy();
-            settings.AppVersion = LobbyAppVersion;
+            settings.AppVersion = string.IsNullOrEmpty(appVersion) ? LobbyAppVersion : appVersion;
             settings.FixedRegion = "us";
             return settings;
         }
@@ -146,7 +146,7 @@ namespace Kingdoms.Menu
             }
 
             Busy = true;
-            Status = isPublic ? $"Creando sala pública {code}..." : $"Creando sala privada {code}...";
+            Status = isPublic ? "Creando sala pública..." : $"Creando sala privada {code}...";
             try
             {
                 await ShutdownRunner();
@@ -156,6 +156,7 @@ namespace Kingdoms.Menu
                 {
                     ["lvl"] = (int)level,
                     ["hslot"] = Mathf.Clamp(hostHeroSlot, 0, 1),
+                    ["pub"] = isPublic ? 1 : 0,
                     ["go"] = 0
                 };
 
@@ -179,7 +180,9 @@ namespace Kingdoms.Menu
                     BattleMatchConfig.RoomCode = code;
                     BattleMatchConfig.SelectedLevel = level;
                     BattleMatchConfig.HostHeroSlot = Mathf.Clamp(hostHeroSlot, 0, 1);
-                    Status = $"Sala {code} creada · Esperando compañero (1/2)";
+                    Status = isPublic
+                        ? "Sala pública creada · Esperando compañero (1/2)"
+                        : $"Sala privada {code} creada · Esperando compañero (1/2)";
                 }
                 else
                 {
@@ -196,7 +199,7 @@ namespace Kingdoms.Menu
         }
 
         // ---------------- JOIN ROOM BY CODE OR FROM PUBLIC LIST ----------------
-        public async void JoinRoom(string code)
+        public async void JoinRoom(string code, bool isPublicEntry = false)
         {
             if (Busy) return;
             code = (code ?? "").Trim().ToUpperInvariant();
@@ -207,7 +210,7 @@ namespace Kingdoms.Menu
             }
 
             Busy = true;
-            Status = $"Uniéndose a la sala {code}...";
+            Status = isPublicEntry ? "Uniéndose a la sala pública..." : $"Uniéndose a la sala {code}...";
             try
             {
                 await ShutdownRunner();
@@ -227,6 +230,7 @@ namespace Kingdoms.Menu
                     BattleMatchConfig.LaunchedFromMenu = true;
                     BattleMatchConfig.IsOnline = true;
                     BattleMatchConfig.IsHost = false;
+                    BattleMatchConfig.IsPublicRoom = isPublicEntry;
                     BattleMatchConfig.RoomCode = code;
 
                     var info = runner.SessionInfo;
@@ -236,13 +240,23 @@ namespace Kingdoms.Menu
                             BattleMatchConfig.SelectedLevel = (BattleLevelId)Mathf.Clamp((int)lvlProp, 0, 2);
                         if (info.Properties.TryGetValue("hslot", out var slotProp))
                             BattleMatchConfig.HostHeroSlot = Mathf.Clamp((int)slotProp, 0, 1);
+                        if (info.Properties.TryGetValue("pub", out var pubProp))
+                            BattleMatchConfig.IsPublicRoom = (int)pubProp == 1;
                     }
-                    Status = $"Conectado a {code} · Esperando que el anfitrión inicie";
+                    Status = BattleMatchConfig.IsPublicRoom
+                        ? "Conectado a sala pública · Esperando que el anfitrión inicie"
+                        : $"Conectado a {code} · Esperando que el anfitrión inicie";
                 }
                 else
                 {
-                    Status = "No se encontró la sala '" + code + "' (" + res.ShutdownReason + ")";
                     await ShutdownRunner();
+                    // If the room is already running live in Level 3, 2, or 1 (e.g., partner waiting to rejoin), jump straight into it!
+                    if (resultAllowsLiveRejoin(res.ShutdownReason))
+                    {
+                        bool rejoined = await TryRejoinActiveLevel(code);
+                        if (rejoined) { Busy = false; return; }
+                    }
+                    Status = "No se encontró la sala '" + code + "' (" + res.ShutdownReason + ")";
                 }
             }
             catch (Exception e)
@@ -251,6 +265,51 @@ namespace Kingdoms.Menu
                 await ShutdownRunner();
             }
             Busy = false;
+        }
+
+        static bool resultAllowsLiveRejoin(ShutdownReason reason)
+            => reason == ShutdownReason.GameNotFound || reason == ShutdownReason.GameClosed;
+
+        async Task<bool> TryRejoinActiveLevel(string code)
+        {
+            (BattleLevelId lvl, string appVer, string label)[] liveLevels =
+            {
+                (BattleLevelId.Level3_ShootEmUp, "kingdoms-nivel3-v1",          "Nivel 3"),
+                (BattleLevelId.Level2_Survival,  "kingdoms-survival-v8-bomber", "Nivel 2"),
+                (BattleLevelId.Level1_Village,   "pueblo-v15-bomber",           "Nivel 1"),
+            };
+
+            foreach (var entry in liveLevels)
+            {
+                Status = $"Buscando partida activa '{code}' en {entry.label}...";
+                var probe = CreateFreshRunner("Fusion · Rejoin " + entry.label);
+                var res = await probe.StartGame(new StartGameArgs
+                {
+                    GameMode = GameMode.Client,
+                    SessionName = code,
+                    PlayerCount = 2,
+                    EnableClientSessionCreation = false,
+                    CustomPhotonAppSettings = BuildSettings(entry.appVer)
+                });
+                bool found = res.Ok;
+                try { await probe.Shutdown(); } catch { }
+                if (probe && probe.gameObject) Destroy(probe.gameObject);
+
+                if (found)
+                {
+                    BattleMatchConfig.LaunchedFromMenu = true;
+                    BattleMatchConfig.IsOnline = true;
+                    BattleMatchConfig.IsHost = false;
+                    BattleMatchConfig.RoomCode = code;
+                    BattleMatchConfig.SelectedLevel = entry.lvl;
+                    Status = $"¡Sala '{code}' encontrada en {entry.label}! Reconectando...";
+                    // Allow Photon Cloud relay 550ms to release the probe peer slot before loading into the level!
+                    await Task.Delay(550);
+                    await TransitionToGameScene(isOnline: true);
+                    return true;
+                }
+            }
+            return false;
         }
 
         // Host updates character split or level inside the waiting room
@@ -286,8 +345,13 @@ namespace Kingdoms.Menu
                 });
             }
 
-            // Give Client 0.6s to receive the 'go=1' property before closing the lobby runner
-            await Task.Delay(600);
+            // Wait until the Client actually receives 'go=1' and leaves the lobby (fast on low ping, safe up to 2.6s on high ping!)
+            float waitElapsed = 0f;
+            while (waitElapsed < 2.6f && runner && runner.IsRunning && runner.ActivePlayers.Count() >= 2)
+            {
+                await Task.Delay(80);
+                waitElapsed += 0.08f;
+            }
             await TransitionToGameScene(isOnline: true);
         }
 
@@ -361,6 +425,7 @@ namespace Kingdoms.Menu
 
         public void OnShutdown(NetworkRunner r, ShutdownReason reason)
         {
+            if (r != runner) return;
             if (!launching) Status = "Desconectado: " + reason;
             InBrowserLobby = false;
             Busy = false;

@@ -17,6 +17,7 @@ public sealed class VillageWarriorVisual : MonoBehaviour
     Animator active;
     int attack;
     bool wasAirborne;
+    float jumpStartUntil;
     float landUntil;
     int lastArmor;
     int lastHealth;
@@ -38,7 +39,8 @@ public sealed class VillageWarriorVisual : MonoBehaviour
         bool breaking = libraryAttack && !hero.IsDown && ArmorBreakPlaying;
         if (hero.IsDown || !hero.hasEquipment) libraryAttackUntil = 0;
         bool freshAttack = attack != hero.AttackSerial;
-        if (libraryAttack && hero.hasEquipment && freshAttack && !hero.IsDown && !breaking)
+        bool useAerialSlash = hero.hasEquipment && hero.PresentationAirborne && equipped && equipped.HasState(0, Animator.StringToHash("SwordAerialA"));
+        if (libraryAttack && hero.hasEquipment && freshAttack && !hero.IsDown && !breaking && !useAerialSlash)
         {
             libraryAttackFacing = hero.Facing < 0 ? -1 : 1;
             libraryAttackUntil = Time.time + libraryAttackDuration;
@@ -46,11 +48,16 @@ public sealed class VillageWarriorVisual : MonoBehaviour
             libraryAttack.Play("SwordAttack", 0, 0);
             libraryAttack.Update(0f);
         }
+        if (useAerialSlash) libraryAttackUntil = 0;
+        bool airborne = hero.PresentationAirborne;
+        if (!wasAirborne && airborne) jumpStartUntil = Time.time + .16f;
+        if (wasAirborne && !airborne) landUntil = Time.time + .24f;
+        wasAirborne = airborne;
         bool showingPunch = libraryBare && !hero.hasEquipment && !hero.crouching && !hero.IsDown
             && hero.PresentationAttackAge < punchDuration && !breaking;
         if (showingPunch && freshAttack)
         { libraryBare.gameObject.SetActive(true); libraryBare.Play("PunchJab", 0, 0); libraryBare.Update(0); }
-        bool jogging = libraryAttack && hero.hasEquipment && !hero.IsDown && !hero.PresentationAirborne
+        bool jogging = libraryAttack && hero.hasEquipment && !hero.IsDown && !airborne && Time.time >= landUntil
             && !hero.blocking && !hero.crouching && hero.PresentationSpeed > 3
             && hero.PresentationAttackAge >= libraryAttackDuration && !breaking;
         if (jogging && (!libraryAttack.gameObject.activeSelf || !libraryAttack.GetCurrentAnimatorStateInfo(0).IsName("JogEquipped")))
@@ -73,16 +80,18 @@ public sealed class VillageWarriorVisual : MonoBehaviour
 
         bool armed = next == equipped;
         bool guarding = armed && hero.blocking && !hero.IsDown;
+        bool guardUp = guarding && !hero.crouching && hero.shieldUp && active && active.HasState(0, Animator.StringToHash("GuardUp"));
         bool blockImpact = guarding && !hero.crouching && hero.armor < lastArmor && hero.health == lastHealth;
         lastArmor = hero.armor;
         lastHealth = hero.health;
         float yaw = showingLibraryAttack || showingPunch ? (breaking || showingPunch || jogging ? hero.Facing : libraryAttackFacing) * 90
+            : guardUp ? 90f
             : armed ? (hero.Facing < 0 ? -109f : 147f) : (hero.Facing < 0 ? -134f : 134f);
         // Reflect the approved right-facing guard across the gameplay X axis.
         // R(-yaw) * S(-X) == S(-X) * R(yaw); bones and rigid equipment keep their proportions.
         bool mirrorGuard=guarding&&!showingLibraryAttack&&!showingPunch&&hero.Facing<0;
         var scale=transform.localScale;scale.x=Mathf.Abs(scale.x)*(mirrorGuard?-1:1);transform.localScale=scale;
-        if(mirrorGuard)yaw=-147f;
+        if(mirrorGuard)yaw=guardUp?-90f:-147f;
         transform.localRotation = Quaternion.Euler(0, yaw, 0);
         if (showingLibraryAttack) equipped.gameObject.SetActive(false);
         else if (armed) equipped.gameObject.SetActive(true);
@@ -90,22 +99,22 @@ public sealed class VillageWarriorVisual : MonoBehaviour
         else if (!armed) bare.gameObject.SetActive(true);
         bool newAttack = attack != hero.AttackSerial;
         attack = hero.AttackSerial;
-        bool airborne = hero.PresentationAirborne;
-        if (wasAirborne && !airborne) landUntil = Time.time + .20f;
-        wasAirborne = airborne;
         string suffix = armed ? "Equipped" : "";
         string crouchIdle = armed ? "CrouchIdle" : "CrouchIdleBare";
         bool moving = hero.PresentationSpeed > .1f;
         string clip;
         if (hero.IsDown) clip = "Ready" + suffix;
-        else if (hero.PresentationAttackAge < (armed && libraryAttack ? libraryAttackDuration : .30f)) clip = armed ? "SwordSlash" : hero.crouching ? "CrouchPunch" : "Punch";
-        else if (airborne) clip = "Jump" + suffix;
+        else if (hero.PresentationAttackAge < (useAerialSlash ? .46f : armed && libraryAttack ? libraryAttackDuration : .30f))
+            clip = useAerialSlash ? "SwordAerialA" : armed ? "SwordSlash" : hero.crouching ? "CrouchPunch" : "Punch";
+        else if (airborne)
+            clip = (Time.time < jumpStartUntil && active && active.HasState(0, Animator.StringToHash("JumpStart" + suffix)))
+                ? ("JumpStart" + suffix) : ("Jump" + suffix);
         else if (Time.time < landUntil) clip = "Land" + suffix;
         else if (guarding)
         {
             var info = active.GetCurrentAnimatorStateInfo(0);
             bool impactPlaying = state == "BlockImpact" && (!info.IsName("BlockImpact") || info.normalizedTime < 1f);
-            clip = hero.crouching ? "GuardCrouch" : blockImpact || impactPlaying ? "BlockImpact" : "Guard";
+            clip = hero.crouching ? "GuardCrouch" : guardUp ? "GuardUp" : blockImpact || impactPlaying ? "BlockImpact" : "Guard";
         }
         else if (hero.crouching) clip = moving && !armed ? "CrouchWalkBare" : crouchIdle;
         else if (moving) clip = (hero.PresentationSpeed > 3f ? "Run" : "Walk") + suffix;
@@ -126,10 +135,10 @@ public sealed class VillageWarriorVisual : MonoBehaviour
         {
         active.speed = hero.IsDown ? 0f : 1f;
         if (state != clip || (blockImpact && clip == "BlockImpact") ||
-            (newAttack && (clip == "SwordSlash" || clip == "Punch" || clip == "CrouchPunch")))
+            (newAttack && (clip == "SwordSlash" || clip == "SwordAerialA" || clip == "Punch" || clip == "CrouchPunch")))
         {
             if (state == null) active.Play(clip, 0, 0);
-            else active.CrossFadeInFixedTime(clip, clip is "Guard" or "GuardCrouch" ? .13f : .065f, 0, 0);
+            else active.CrossFadeInFixedTime(clip, clip is "Guard" or "GuardCrouch" or "GuardUp" ? .12f : .065f, 0, 0);
             active.Update(0f);
             state = clip;
         }

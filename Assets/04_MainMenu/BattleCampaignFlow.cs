@@ -32,6 +32,12 @@ namespace Kingdoms.Menu
                 BattleMatchConfig.HostHeroSlot = Mathf.Clamp(hostHeroSlot, 0, 1);
 
             string targetScene = BattleMatchConfig.SceneName(nextLevel, isOnline);
+            BattleLoadingOverlay.ShowTransition(
+                $"CARGANDO {BattleMatchConfig.LevelShort(nextLevel).ToUpperInvariant()}...",
+                isOnline
+                    ? (BattleMatchConfig.IsPublicRoom ? "Sincronizando sala pública..." : $"Sincronizando sala privada {BattleMatchConfig.RoomCode}...")
+                    : "Preparando escenario y héroes...",
+                1.2f);
             RunAsyncTransition(targetScene);
         }
 
@@ -41,6 +47,7 @@ namespace Kingdoms.Menu
             IsTransitioning = true;
             BattleMatchConfig.LaunchedFromMenu = false;
             BattleMatchConfig.IsOnline = false;
+            BattleLoadingOverlay.ShowTransition("VOLVIENDO AL MENÚ PRINCIPAL", "Cerrando sesión...", 0.7f);
             RunAsyncTransition("MenuPrincipal");
         }
 

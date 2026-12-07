@@ -7,7 +7,11 @@ public class VillageHero : MonoBehaviour
     public bool isMage;
     public VillageGame game;
     public int health = 100, armor;
-    public int stars,extraLives;
+    public const int InitialExtraLives = 3;
+    public int stars, extraLives = InitialExtraLives;
+    Vector3 lastSafePosition;
+    bool hasSafePosition;
+    public Vector3 LastSafePosition => hasSafePosition ? lastSafePosition : transform.position;
     public const float RecoveryDuration=3;
     public Material protectionMaterial;
     Transform protectionBubble;
@@ -60,6 +64,9 @@ public class VillageHero : MonoBehaviour
 
     void Awake()
     {
+        extraLives = InitialExtraLives;
+        lastSafePosition = transform.position;
+        hasSafePosition = true;
         motor = GetComponent<CharacterController>();
         body = GetComponent<Renderer>();
         bodyColor = body.sharedMaterial.color;
@@ -130,7 +137,35 @@ public class VillageHero : MonoBehaviour
     public bool TryUseExtraLife()
     {
         if(!VillageOnline.CanSimulate||!IsDown||extraLives<=0||!game)return false;
-        extraLives--;Revive(game.SafeSpawn(game.checkpoint+(isMage?2:0)),100);game.notice=(isMage?"Mago":"Guerrero")+": vida extra utilizada";return true;
+        extraLives--;
+        Vector3 anchor = transform.position.y > -5f ? transform.position : LastSafePosition;
+        Revive(game.SafeSpawnNear(anchor), 100);
+        game.notice=(isMage?"Mago":"Guerrero")+": vida extra utilizada";
+        return true;
+    }
+
+    public void ResetForLevelStart(Vector3 startPos)
+    {
+        health = 100;
+        armor = 0;
+        stars = 0;
+        extraLives = InitialExtraLives;
+        hasEquipment = false;
+        blocking = casting = crouching = shieldUp = itemActive = false;
+        selectedItem = 0;
+        fireCharge = iceCharge = protectionCharge = 0f;
+        enchantment = "Ninguno";
+        facing = 1f;
+        combo = 0;
+        nextAttack = 0f;
+        lastAttack = -10f;
+        immuneUntil = Time.time + RecoveryDuration;
+        if (!motor) motor = GetComponent<CharacterController>();
+        if (motor) { motor.height = 2f; motor.center = Vector3.zero; }
+        Teleport(startPos);
+        lastSafePosition = startPos;
+        hasSafePosition = true;
+        UpdatePresentation();
     }
 
     public void Teleport(Vector3 position)
@@ -155,6 +190,7 @@ public class VillageHero : MonoBehaviour
     void Update()
     {
         if (VillageOnline.Instance) return;
+        if (VillageIntroDialogue.IsActive) return;
         var k = Keyboard.current;
         if (k == null || game == null) return;
         if(isMage?k.yKey.wasPressedThisFrame:k.tKey.wasPressedThisFrame)TryUseExtraLife();
@@ -163,9 +199,11 @@ public class VillageHero : MonoBehaviour
             Simulate(0, false, false, false, Time.deltaTime);
             return;
         }
+        var m = Mouse.current;
+        bool mouseAttack = m != null && m.leftButton.wasPressedThisFrame && !Kingdoms.Menu.BattlePauseMenu.IsPaused;
         Simulate(isMage ? (k.rightArrowKey.isPressed ? 1 : 0) - (k.leftArrowKey.isPressed ? 1 : 0) : (k.dKey.isPressed ? 1 : 0) - (k.aKey.isPressed ? 1 : 0),
             isMage ? k.upArrowKey.wasPressedThisFrame : k.spaceKey.wasPressedThisFrame || (k.wKey.wasPressedThisFrame&&!k.lKey.isPressed),
-            isMage ? k.kKey.wasPressedThisFrame : k.fKey.wasPressedThisFrame,
+            (isMage ? k.kKey.wasPressedThisFrame || k.fKey.wasPressedThisFrame : k.fKey.wasPressedThisFrame) || mouseAttack,
             !isMage && k.lKey.isPressed, Time.deltaTime,
             (isMage?k.downArrowKey.isPressed:k.sKey.isPressed),!isMage&&(k.wKey.isPressed||k.upArrowKey.isPressed),
             isMage?(k.eKey.wasPressedThisFrame?1:0)-(k.qKey.wasPressedThisFrame?1:0):0,isMage&&k.rKey.wasPressedThisFrame,
@@ -205,6 +243,11 @@ public class VillageHero : MonoBehaviour
         {
             groundedAt = Time.time;
             if (vertical < 0) vertical = -2;
+            if (transform.position.y > -2f)
+            {
+                lastSafePosition = transform.position;
+                hasSafePosition = true;
+            }
         }
         if (jumpPressed&&!crouching) jumpPressedAt = Time.time;
         // Small grace windows make platform edges and landing jumps less frustrating.
@@ -220,7 +263,15 @@ public class VillageHero : MonoBehaviour
         PresentationSpeed = Mathf.Abs(transform.position.x - previousX) / Mathf.Max(dt, .0001f);
         PresentationAirborne = !motor.isGrounded;
         if((collisions&CollisionFlags.Above)!=0&&vertical>0)vertical=0;
-        transform.position = new Vector3(transform.position.x, transform.position.y, 0);
+        // Invisible level-edge walls so heroes NEVER walk off-camera into the left/right void!
+        float clampedX = Mathf.Clamp(transform.position.x, 0.9f, 236.0f);
+        if (Mathf.Abs(clampedX - transform.position.x) > 0.001f || Mathf.Abs(transform.position.z) > 0.001f)
+        {
+            bool wasEn = motor && motor.enabled;
+            if (wasEn) motor.enabled = false;
+            transform.position = new Vector3(clampedX, transform.position.y, 0f);
+            if (wasEn) motor.enabled = true;
+        }
         if (attack && Time.time >= nextAttack)
             Attack();
         UpdatePresentation();
@@ -242,7 +293,7 @@ public class VillageHero : MonoBehaviour
         }
         if (shield)
         {
-            shield.gameObject.SetActive(hasEquipment&&(!warriorVisual||shieldUp));
+            shield.gameObject.SetActive(hasEquipment && !warriorVisual);
             shield.localPosition = shieldUp ? new Vector3(0,1.12f,-.45f) : new Vector3(facing * .65f, 0, -.45f);
             shield.localRotation = Quaternion.Euler(0,0,shieldUp?90:0);
             shield.localScale = blocking ? new Vector3(.9f, 1.3f, .2f) : new Vector3(.6f, .8f, .2f);
@@ -262,7 +313,7 @@ public class VillageHero : MonoBehaviour
     void Attack()
     {
         AttackSerial++;
-        nextAttack = Time.time + (isMage ? .32f : hasEquipment ? .52f : .28f);
+        nextAttack = Time.time + (isMage ? .52f : hasEquipment ? .52f : .28f);
         combo = Time.time - lastAttack > .7f ? 0 : (combo + 1) % 3;
         lastAttack = Time.time;
         if (isMage)
@@ -270,11 +321,14 @@ public class VillageHero : MonoBehaviour
             FireBolt("Ninguno");
             return;
         }
+        BattleSoundManager.Play(hasEquipment ? BattleSfx.SwordAttack : BattleSfx.Punch, 0.85f);
         foreach(var chest in FindObjectsByType<VillageChest>())
         {
             Vector3 delta=chest.transform.position-transform.position;
             if(Mathf.Abs(delta.y)<2 && delta.x*facing>=-.3f && Mathf.Abs(delta.x)<(hasEquipment?2.5f:1.8f))chest.Hit();
         }
+        bool hitArmored = false;
+        bool hitFlesh = false;
         foreach (var enemy in FindObjectsByType<VillageEnemy>())
         {
             Vector3 offset = enemy.transform.position - transform.position;
@@ -287,12 +341,27 @@ public class VillageHero : MonoBehaviour
                 wall = true;
                 break;
             }
-            if (!wall) enemy.Hit(hasEquipment?(combo == 2 ? 35 : 20):8, false);
+            if (!wall)
+            {
+                bool unarmored = enemy.goblin || enemy.bomber || (!enemy.whip && enemy.shieldHealth <= 0);
+                enemy.Hit(hasEquipment?(combo == 2 ? 35 : 20):8, false);
+                if (unarmored) hitFlesh = true; else hitArmored = true;
+            }
         }
+        if (game && game.FinalFortress && game.FinalFortress.IsInMeleeRange(transform.position, facing, hasEquipment ? 2.5f : 1.8f))
+        {
+            if (game.FinalFortress.TryHitGate(hasEquipment ? (combo == 2 ? 35 : 22) : 10, transform.position + Vector3.right * facing * 1.15f))
+                hitArmored = true;
+        }
+        if (hitFlesh) BattleSoundManager.Play(hasEquipment ? BattleSfx.SwordSliceHit : BattleSfx.PunchHit, 0.90f);
+        else if (hitArmored) BattleSoundManager.Play(hasEquipment ? BattleSfx.SwordHit : BattleSfx.PunchHit, 0.88f);
     }
 
     void FireBolt(string kind)
     {
+        if (kind == "Fuego") BattleSoundManager.Play(BattleSfx.FireMagic, 0.85f);
+        else if (kind == "Hielo") BattleSoundManager.Play(BattleSfx.IceMagic, 0.85f);
+        else BattleSoundManager.Play(BattleSfx.MagicProyectileNormal, 0.78f);
         var projectile=GameObject.CreatePrimitive(PrimitiveType.Sphere);projectile.name="Proyectil del mago · "+kind;
         projectile.transform.position=transform.position+new Vector3(facing*.9f,crouching?-.45f:.3f,0);projectile.transform.localScale=Vector3.one*.35f;Destroy(projectile.GetComponent<Collider>());
         var bolt=projectile.AddComponent<VillageBolt>();bolt.direction=facing;bolt.damage=kind=="Fuego"?35:20;bolt.ice=kind=="Hielo";bolt.fire=kind=="Fuego";
@@ -303,6 +372,7 @@ public class VillageHero : MonoBehaviour
     public void Revive(Vector3 position, int restoredHealth)
     {
         Teleport(position);health=restoredHealth;immuneUntil=Time.time+RecoveryDuration;blocking=casting=false;
+        BattleSoundManager.Play(BattleSfx.RessurectionPlayer, 0.90f);
     }
     public float ItemCharge(int index)=>index==0?fireCharge:index==1?iceCharge:protectionCharge;
     void SetCharge(int index,float value){if(index==0)fireCharge=value;else if(index==1)iceCharge=value;else protectionCharge=value;}
@@ -320,7 +390,7 @@ public class VillageHero : MonoBehaviour
         if(selectedItem==2){itemActive=!itemActive&&protectionCharge>0;enchantment=itemActive?"Protección":"Ninguno";return;}
         if(ItemCharge(selectedItem)<1||Time.time<nextAttack)return;
         SetCharge(selectedItem,ItemCharge(selectedItem)-1);itemActive=false;enchantment="Ninguno";
-        nextAttack=Time.time+.32f;lastAttack=Time.time;AttackSerial++;FireBolt(ItemNames[selectedItem]);
+        nextAttack=Time.time+.52f;lastAttack=Time.time;AttackSerial++;FireBolt(ItemNames[selectedItem]);
     }
     void TickItem(float dt){if(!itemActive||selectedItem!=2)return;protectionCharge=Mathf.Max(0,protectionCharge-dt);if(protectionCharge<=0){itemActive=false;enchantment="Ninguno";}}
     void SetPosture(bool wanted)
@@ -362,8 +432,9 @@ public class VillageHero : MonoBehaviour
         if (blockable && blocking && hasEquipment && (shieldUp ? above : !above&&dx*facing>=-0.15f))
         {
             blocked = true;
+            BattleSoundManager.Play(BattleSfx.ShieldImpact, 0.9f);
             armor=Mathf.Max(0,armor-Mathf.Max(1,Mathf.CeilToInt(amount*.5f)));
-            if(armor==0){hasEquipment=false;blocking=shieldUp=false;warriorVisual?.BeginArmorBreak();game.notice="Equipo roto: perdiste espada y escudo. Busca armadura o un cofre de equipo";}
+            if(armor==0){hasEquipment=false;blocking=shieldUp=false;BattleSoundManager.Play(BattleSfx.LostArmor, 0.92f);warriorVisual?.BeginArmorBreak();game.notice="Equipo roto: perdiste espada y escudo. Busca armadura o un cofre de equipo";}
             else game.notice="Bloqueo · resistencia del equipo: "+armor+"/60";
             immuneUntil=Time.time+.18f;
             UpdatePresentation();
@@ -374,7 +445,7 @@ public class VillageHero : MonoBehaviour
         int absorbed = Mathf.Min(armor, amount / 2);
         armor -= absorbed;
         health -= amount - absorbed;
-        if(!isMage&&hasEquipment&&armor==0){hasEquipment=false;blocking=shieldUp=false;if(health>0)warriorVisual?.BeginArmorBreak();game.notice="Equipo roto · F: puñetazo";UpdatePresentation();}
+        if(!isMage&&hasEquipment&&armor==0){hasEquipment=false;blocking=shieldUp=false;BattleSoundManager.Play(BattleSfx.LostArmor, 0.92f);if(health>0)warriorVisual?.BeginArmorBreak();game.notice="Equipo roto · F: puñetazo";UpdatePresentation();}
         immuneUntil = Time.time + RecoveryDuration;
         if (health <= 0) { health=0; blocking=casting=false; vertical=0; game.OnDown(this); }
         UpdateProtection();

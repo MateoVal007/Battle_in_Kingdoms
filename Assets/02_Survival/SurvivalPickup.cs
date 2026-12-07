@@ -51,6 +51,17 @@ namespace Kingdoms.Survival
                 case SupplyKind.Health:accepted=arena.CollectHealth(h);break;
             }
             if(!accepted)return false;
+            switch(kind)
+            {
+                case SupplyKind.Star: BattleSoundManager.Play(BattleSfx.StarPickUp, 0.65f, 0.08f, 0.05f); break;
+                case SupplyKind.Armor: BattleSoundManager.Play(BattleSfx.ArmorPick, 0.9f); break;
+                case SupplyKind.Fire:
+                case SupplyKind.Ice:
+                case SupplyKind.Protection: BattleSoundManager.Play(BattleSfx.ChantreesBookPick, 0.88f); break;
+                case SupplyKind.Health:
+                case SupplyKind.WarriorLife:
+                case SupplyKind.MageLife: BattleSoundManager.Play(BattleSfx.PotionPick, 0.88f); break;
+            }
             available=false;collector=h.id+1;return true;
         }
         public void Recharge(){available=true;collector=0;}

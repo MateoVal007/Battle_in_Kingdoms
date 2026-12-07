@@ -14,13 +14,21 @@ namespace Kingdoms.ShootEmUp
         int lastAttackSerial;
         int lastDoubleJumpSerial;
         bool wasAirborne;
+        float jumpStartUntil;
         float landUntil;
 
         // Flight & 360-degree Forgotten Worlds aim visuals
         GameObject flightPack;
         Transform aimPivot;
-        Transform satelliteOrb;
+        Transform aimArrowRoot;
+        LineRenderer aimArrowGlow;
+        LineRenderer aimArrowCore;
+        LineRenderer aimShaftGlow;
+        LineRenderer aimShaftCore;
+        ParticleSystem aimSparks;
         GameObject comboAura;
+        Renderer shieldRenderer;
+        MaterialPropertyBlock shieldMpb;
         MaterialPropertyBlock tintBlock;
         Renderer[] cachedRenderers;
         ShootEmUpSciFiDeathEffect deathEffect;
@@ -95,36 +103,127 @@ namespace Kingdoms.ShootEmUp
             }
             flightPack.SetActive(false);
 
-            // 360-degree orbiting Satellite + Aim Pointer (Forgotten Worlds signature!)
+            // Sleek drawn glowing directional Energy Arrow + Spark Trail (replaces clunky satellite/cube!)
             aimPivot = new GameObject("Mira 360").transform;
             aimPivot.SetParent(transform, false);
             aimPivot.localPosition = new Vector3(0f, 1.0f, 0f);
 
-            var sat = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            sat.name = "Satelite Orbital";
-            Destroy(sat.GetComponent<Collider>());
-            sat.transform.SetParent(aimPivot, false);
-            sat.transform.localPosition = new Vector3(1.15f, 0f, 0f);
-            sat.transform.localScale = Vector3.one * 0.34f;
-            if (manager.accentGoldMat) sat.GetComponent<Renderer>().sharedMaterial = manager.accentGoldMat;
-            satelliteOrb = sat.transform;
+            aimArrowRoot = new GameObject("Flecha Direccion").transform;
+            aimArrowRoot.SetParent(aimPivot, false);
+            aimArrowRoot.localPosition = Vector3.zero;
 
-            var pointer = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            pointer.name = "Puntero 360";
-            Destroy(pointer.GetComponent<Collider>());
-            pointer.transform.SetParent(aimPivot, false);
-            pointer.transform.localPosition = new Vector3(1.65f, 0f, 0f);
-            pointer.transform.localScale = new Vector3(0.55f, 0.09f, 0.09f);
+            Material arrowMat = CreateGlowLineMaterial();
+            aimShaftGlow = CreateAimLine(aimArrowRoot, "EjeGlow", arrowMat, 0.095f, 0.04f,
+                new[] { new Vector3(0.92f, 0f, -0.05f), new Vector3(1.56f, 0f, -0.05f) });
+            aimShaftCore = CreateAimLine(aimArrowRoot, "EjeCore", arrowMat, 0.036f, 0.018f,
+                new[] { new Vector3(0.96f, 0f, -0.06f), new Vector3(1.58f, 0f, -0.06f) });
+
+            aimArrowGlow = CreateAimLine(aimArrowRoot, "PuntaGlow", arrowMat, 0.11f, 0.11f,
+                new[] { new Vector3(1.26f, 0.28f, -0.05f), new Vector3(1.68f, 0f, -0.05f), new Vector3(1.26f, -0.28f, -0.05f) });
+            aimArrowCore = CreateAimLine(aimArrowRoot, "PuntaCore", arrowMat, 0.044f, 0.044f,
+                new[] { new Vector3(1.28f, 0.27f, -0.06f), new Vector3(1.68f, 0f, -0.06f), new Vector3(1.28f, -0.27f, -0.06f) });
+
+            aimSparks = BuildAimSparks(aimArrowRoot, arrowMat);
             aimPivot.gameObject.SetActive(false);
 
             comboAura = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            comboAura.name = "Aura Combinada";
+            comboAura.name = "Escudo Hexagonal Sci-Fi";
             Destroy(comboAura.GetComponent<Collider>());
             comboAura.transform.SetParent(transform, false);
-            comboAura.transform.localPosition = Vector3.up;
-            comboAura.transform.localScale = Vector3.one * 2.15f;
-            if (manager.flightAuraMat) comboAura.GetComponent<Renderer>().sharedMaterial = manager.flightAuraMat;
+            comboAura.transform.localPosition = Vector3.up * 0.98f;
+            comboAura.transform.localScale = Vector3.one * 2.22f;
+            shieldRenderer = comboAura.GetComponent<Renderer>();
+            shieldMpb = new MaterialPropertyBlock();
+            var hexMat = Resources.Load<Material>("VFX/ShootEmUpHexShield");
+            if (!hexMat)
+            {
+                var sh = Shader.Find("BattleInKingdoms/ShootEmUp Hex Shield");
+                if (sh) hexMat = new Material(sh);
+            }
+            if (shieldRenderer)
+            {
+                shieldRenderer.sharedMaterial = hexMat ? hexMat : manager.flightAuraMat;
+                shieldRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                shieldRenderer.receiveShadows = false;
+            }
             comboAura.SetActive(false);
+        }
+
+        static Material CreateGlowLineMaterial()
+        {
+            Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                     ?? Shader.Find("Sprites/Default")
+                     ?? Shader.Find("Unlit/Color");
+            var mat = new Material(sh);
+            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 1f);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            return mat;
+        }
+
+        static LineRenderer CreateAimLine(Transform parent, string goName, Material mat, float startW, float endW, Vector3[] pts)
+        {
+            var go = new GameObject(goName);
+            go.transform.SetParent(parent, false);
+            var lr = go.AddComponent<LineRenderer>();
+            lr.useWorldSpace = false;
+            lr.positionCount = pts.Length;
+            lr.SetPositions(pts);
+            lr.startWidth = startW;
+            lr.endWidth = endW;
+            lr.numCapVertices = 4;
+            lr.numCornerVertices = 4;
+            lr.sharedMaterial = mat;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lr.receiveShadows = false;
+            return lr;
+        }
+
+        static ParticleSystem BuildAimSparks(Transform parent, Material mat)
+        {
+            var go = new GameObject("ChispasDireccion");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = new Vector3(1.52f, 0f, -0.05f);
+            go.transform.localRotation = Quaternion.Euler(0f, 90f, 0f); // local +Z points along parent +X (aim dir)
+            var ps = go.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.loop = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.34f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 2.8f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.045f, 0.095f);
+            main.maxParticles = 32;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.gravityModifier = 0f;
+
+            var em = ps.emission;
+            em.rateOverTime = 24f;
+
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 12f;
+            shape.radius = 0.06f;
+
+            var col = ps.colorOverLifetime;
+            col.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0.95f, 0f), new GradientAlphaKey(0f, 1f) });
+            col.color = grad;
+
+            var size = ps.sizeOverLifetime;
+            size.enabled = true;
+            size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.1f));
+
+            var psr = ps.GetComponent<ParticleSystemRenderer>();
+            if (psr)
+            {
+                psr.sharedMaterial = mat;
+                psr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                psr.receiveShadows = false;
+            }
+            return ps;
         }
 
         void RefreshAccentMaterials()
@@ -133,16 +232,36 @@ namespace Kingdoms.ShootEmUp
             Material accent = hero.IsValkyrie
                 ? (manager.valkyrieShotMat ? manager.valkyrieShotMat : manager.accentGoldMat)
                 : (manager.animalShotMat ? manager.animalShotMat : manager.accentGoldMat);
-            if (!accent) return;
-
-            foreach (var r in flightPack.GetComponentsInChildren<Renderer>(true))
-                r.sharedMaterial = accent;
-            var ptr = aimPivot.Find("Puntero 360");
-            if (ptr)
+            if (accent)
             {
-                var r = ptr.GetComponent<Renderer>();
-                if (r) r.sharedMaterial = accent;
+                foreach (var r in flightPack.GetComponentsInChildren<Renderer>(true))
+                    r.sharedMaterial = accent;
             }
+
+            Color primary = hero.IsValkyrie
+                ? new Color(1.00f, 0.80f, 0.24f, 0.92f)
+                : new Color(0.24f, 0.96f, 1.00f, 0.92f);
+            Color glow = new Color(primary.r, primary.g, primary.b, 0.50f);
+            Color core = Color.Lerp(primary, Color.white, 0.65f);
+            core.a = 0.98f;
+
+            ApplyLineTint(aimArrowGlow, glow, new Color(primary.r, primary.g, primary.b, 0.85f));
+            ApplyLineTint(aimArrowCore, core, Color.white);
+            ApplyLineTint(aimShaftGlow, new Color(primary.r, primary.g, primary.b, 0.15f), new Color(primary.r, primary.g, primary.b, 0.72f));
+            ApplyLineTint(aimShaftCore, new Color(core.r, core.g, core.b, 0.25f), Color.white);
+
+            if (aimSparks)
+            {
+                var main = aimSparks.main;
+                main.startColor = new ParticleSystem.MinMaxGradient(core, primary);
+            }
+        }
+
+        static void ApplyLineTint(LineRenderer lr, Color start, Color end)
+        {
+            if (!lr) return;
+            lr.startColor = start;
+            lr.endColor = end;
         }
 
         void LateUpdate()
@@ -180,9 +299,16 @@ namespace Kingdoms.ShootEmUp
             if (flying)
             {
                 aimPivot.localRotation = Quaternion.Euler(0f, 0f, hero.AimAngleDeg);
+                if (aimArrowRoot)
+                {
+                    float pulse = Mathf.Sin(Time.time * 7.5f + hero.id) * 0.08f;
+                    float kick = hero.AttackAge < 0.14f ? (1f - hero.AttackAge / 0.14f) * 0.22f : 0f;
+                    float chargeBoost = hero.IsAnimal ? hero.ChargeProgress * 0.20f : 0f;
+                    aimArrowRoot.localPosition = new Vector3(pulse + kick, 0f, 0f);
+                    aimArrowRoot.localScale = Vector3.one * (1f + chargeBoost + kick * 0.65f);
+                }
                 float wingFlap = Mathf.Sin(Time.time * 14f + hero.id) * 14f;
                 flightPack.transform.localRotation = Quaternion.Euler(0f, 0f, wingFlap * 0.25f);
-                if (satelliteOrb) satelliteOrb.Rotate(0f, 180f * Time.deltaTime, 90f * Time.deltaTime);
 
                 Vector2 aim = hero.AimDirection;
                 float yaw = (aim.x >= -0.05f ? 90f : -90f) + offset;
@@ -192,24 +318,47 @@ namespace Kingdoms.ShootEmUp
             }
             else
             {
-                float yaw = hero.IsClimbing ? 0f : ((hero.Facing >= 0f ? 90f : -90f) + offset);
+                float yaw = hero.IsClimbing ? (0f + offset) : ((hero.Facing >= 0f ? 90f : -90f) + offset);
                 float crouchRecoil = (hero.IsCrouching && hero.AttackAge < 0.14f) ? -8f : 0f;
                 modelRoot.transform.localRotation = Quaternion.Euler(crouchRecoil, yaw, 0f);
-                modelRoot.transform.localPosition = Vector3.zero;
+                modelRoot.transform.localPosition = hero.IsClimbing
+                    ? new Vector3(0f, Mathf.Abs(Mathf.Sin(hero.transform.position.y * 3.8f)) * 0.045f, 0.06f)
+                    : Vector3.zero;
             }
 
             UpdateAnimator();
 
+            if (hero.IsClimbing && humanoid && humanoid.animator)
+                ApplyProceduralLadderClimbPose(humanoid.animator);
+
             if (humanoid && (humanoid.leftWing || humanoid.rightWing))
                 humanoid.AnimateWings(flying || hero.IsGliding, Mathf.Clamp01(hero.MoveSpeed / 6f));
 
-            comboAura.SetActive((manager.ComboActive || hero.PowerBoostLeft > 0f) && !hero.IsDown);
+            // Hexagonal Energy Shield ONLY renders when you ACTUALLY have Shield active (Combo [C] or Shield Item armor > 0)!
+            // NEVER turns on during normal post-hit invulnerability (ImmuneUntil) so taking damage never looks like a shield!
+            bool comboShield = manager.ComboActive && !hero.IsDown;
+            bool armorShield = !hero.IsDown && hero.armor > 0;
+            bool shieldHitFlash = !hero.IsDown && (Time.time - hero.LastShieldHitAt) < 0.28f;
+            bool showShield = comboShield || armorShield;
+            comboAura.SetActive(showShield);
+            if (showShield && shieldRenderer)
+            {
+                comboAura.transform.Rotate(0f, 38f * Time.deltaTime, 0f, Space.Self);
+                float modeBlend = comboShield ? 1f : 0f;
+                float intensity = shieldHitFlash ? 1.90f
+                    : comboShield ? 1.45f
+                    : Mathf.Lerp(0.75f, 1.15f, hero.armor / Mathf.Max(1f, (float)manager.config.maxValkyrieArmor));
+                shieldMpb.SetFloat("_ModeBlend", modeBlend);
+                shieldMpb.SetFloat("_Intensity", intensity);
+                shieldRenderer.SetPropertyBlock(shieldMpb);
+            }
 
             bool reviving = deathEffect && deathEffect.IsReviving;
             bool flash = !hero.IsDown && !reviving && Time.time < hero.ImmuneUntil && Mathf.FloorToInt(Time.time * 12f) % 2 == 0;
+            bool powerBoostGlow = hero.PowerBoostLeft > 0f && !hero.IsDown && !reviving;
             bool chargedGlow = hero.IsAnimal && hero.ChargeProgress > 0.35f && !hero.IsDown && !reviving;
             if (cachedRenderers == null) cachedRenderers = modelRoot.GetComponentsInChildren<Renderer>(true);
-            if (!hero.IsDown && !flash && !chargedGlow)
+            if (!hero.IsDown && !flash && !chargedGlow && !powerBoostGlow)
             {
                 foreach (var r in cachedRenderers)
                     if (r) r.SetPropertyBlock(null);
@@ -218,7 +367,8 @@ namespace Kingdoms.ShootEmUp
             {
                 Color tint = hero.IsDown ? new Color(0.42f, 0.42f, 0.42f)
                            : flash ? new Color(1f, 0.52f, 0.48f)
-                           : Color.Lerp(Color.white, new Color(1f, 0.94f, 0.55f), hero.ChargeProgress);
+                           : chargedGlow ? Color.Lerp(Color.white, new Color(1f, 0.94f, 0.55f), hero.ChargeProgress)
+                           : new Color(1.0f, 0.88f, 0.56f);
                 tintBlock.SetColor("_BaseColor", tint);
                 foreach (var r in cachedRenderers)
                     if (r) r.SetPropertyBlock(tintBlock);
@@ -232,7 +382,8 @@ namespace Kingdoms.ShootEmUp
             if (activeAnim != anim) { activeAnim = anim; currentState = null; }
 
             bool airborne = hero.Airborne && !hero.IsFlying && !hero.IsClimbing;
-            if (wasAirborne && !airborne) landUntil = Time.time + 0.18f;
+            if (!wasAirborne && airborne) jumpStartUntil = Time.time + 0.16f;
+            if (wasAirborne && !airborne) landUntil = Time.time + 0.22f;
             wasAirborne = airborne;
 
             bool attacked = lastAttackSerial != hero.AttackSerial;
@@ -240,21 +391,23 @@ namespace Kingdoms.ShootEmUp
             bool doubleJumped = lastDoubleJumpSerial != hero.DoubleJumpSerial;
             lastDoubleJumpSerial = hero.DoubleJumpSerial;
             bool moving = hero.MoveSpeed > 0.18f;
+            bool animalBowAim = hero.IsAnimal && hero.ChargeProgress > 0.08f && anim.HasState(0, Animator.StringToHash("BowAim"));
 
             string clip;
             if (hero.IsDown) clip = "Down";
-            else if (hero.IsClimbing) clip = "Climb";
+            else if (hero.IsClimbing) clip = "Idle"; // Driven cleanly by procedural Humanoid ladder-climb bones in LateUpdate!
             else if (hero.IsFlying) clip = hero.AttackAge < 0.24f ? (hero.LastAttackWasCharged ? "ChargedShoot" : "Shoot") : "FlightIdle";
             else if (hero.IsGliding) clip = hero.AttackAge < 0.24f ? "Shoot" : "Glide";
             else if (hero.IsCrouching) clip = moving ? "CrouchWalk" : "CrouchIdle";
             else if (hero.AttackAge < 0.26f) clip = hero.LastAttackWasCharged ? "ChargedShoot" : "Shoot";
+            else if (animalBowAim && !airborne) clip = "BowAim";
             else if (hero.LastHitAge < 0.22f) clip = "Hit";
-            else if (airborne) clip = "Jump";
+            else if (airborne) clip = (Time.time < jumpStartUntil && anim.HasState(0, Animator.StringToHash("JumpStart"))) ? "JumpStart" : "Jump";
             else if (Time.time < landUntil) clip = "Land";
             else if (moving) clip = hero.MoveSpeed > 6.5f ? "Run" : "Walk";
             else clip = "Idle";
 
-            anim.speed = (hero.IsClimbing && hero.MoveSpeed < 0.08f) ? 0f : 1f;
+            anim.speed = 1f;
             bool forceRestart = !hero.IsDown && ((attacked && !hero.IsCrouching && hero.AttackAge < 0.20f) || (doubleJumped && clip == "Jump"));
             if (currentState != clip || forceRestart)
             {
@@ -262,6 +415,46 @@ namespace Kingdoms.ShootEmUp
                 else anim.CrossFadeInFixedTime(clip, 0.07f, 0, 0f);
                 currentState = clip;
             }
+        }
+
+        // Rig-independent procedural Humanoid ladder-climbing pose driven directly by vertical height (up, down, or paused on a rung!)
+        void ApplyProceduralLadderClimbPose(Animator anim)
+        {
+            if (!anim || !anim.isHuman) return;
+
+            float phase = hero.transform.position.y * 3.8f;
+            float s = Mathf.Sin(phase);          // -1 .. +1 alternating rung cycle
+            float lArmReach = 0.5f + 0.5f * s;   // 0 = pulling low, 1 = reaching high
+            float rArmReach = 1f - lArmReach;
+            float lLegStep  = 1f - lArmReach;    // natural contralateral gait (left leg steps up as right arm reaches!)
+            float rLegStep  = lArmReach;
+
+            Vector3 pitchAxis = modelRoot.transform.right;
+            Vector3 rollAxis  = modelRoot.transform.forward;
+
+            RotateBoneWorld(anim, HumanBodyBones.Spine, pitchAxis, 8f);
+            RotateBoneWorld(anim, HumanBodyBones.Spine, rollAxis, s * 4.5f);
+            RotateBoneWorld(anim, HumanBodyBones.Chest, pitchAxis, 5f);
+            RotateBoneWorld(anim, HumanBodyBones.Head, pitchAxis, -14f); // Look slightly up the ladder
+
+            // Arms reaching forward & upward onto rungs, bending elbows as they pull down
+            RotateBoneWorld(anim, HumanBodyBones.LeftUpperArm,  pitchAxis, Mathf.Lerp(-76f, -146f, lArmReach));
+            RotateBoneWorld(anim, HumanBodyBones.LeftLowerArm,  pitchAxis, Mathf.Lerp(-58f, -18f,  lArmReach));
+            RotateBoneWorld(anim, HumanBodyBones.RightUpperArm, pitchAxis, Mathf.Lerp(-76f, -146f, rArmReach));
+            RotateBoneWorld(anim, HumanBodyBones.RightLowerArm, pitchAxis, Mathf.Lerp(-58f, -18f,  rArmReach));
+
+            // Legs stepping cleanly onto alternating rungs (thigh lifts forward/up, knee bends backward)
+            RotateBoneWorld(anim, HumanBodyBones.LeftUpperLeg,  pitchAxis, Mathf.Lerp(-14f, -66f, lLegStep));
+            RotateBoneWorld(anim, HumanBodyBones.LeftLowerLeg,  pitchAxis, Mathf.Lerp(16f,  72f,  lLegStep));
+            RotateBoneWorld(anim, HumanBodyBones.RightUpperLeg, pitchAxis, Mathf.Lerp(-14f, -66f, rLegStep));
+            RotateBoneWorld(anim, HumanBodyBones.RightLowerLeg, pitchAxis, Mathf.Lerp(16f,  72f,  rLegStep));
+        }
+
+        static void RotateBoneWorld(Animator anim, HumanBodyBones boneId, Vector3 worldAxis, float degrees)
+        {
+            Transform b = anim.GetBoneTransform(boneId);
+            if (!b) return;
+            b.rotation = Quaternion.AngleAxis(degrees, worldAxis) * b.rotation;
         }
     }
 }

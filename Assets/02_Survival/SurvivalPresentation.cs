@@ -20,6 +20,8 @@ namespace Kingdoms.Survival
         MaterialPropertyBlock flashBlock;
         bool wasFlashing;
         bool wasDown;
+        bool wasAirborne;
+        float jumpStartUntil, landUntil;
         public void Initialize()
         {
             var prefab=Resources.Load<GameObject>(hero.IsMage?"VillageMageVisual":"VillageWarriorVisual");
@@ -39,9 +41,13 @@ namespace Kingdoms.Survival
             previousArmor=hero.armor;
             root.transform.localRotation=Quaternion.LookRotation(hero.heading.sqrMagnitude>.01f?hero.heading:Vector3.forward);
             Animator next;
+            if(!wasAirborne&&hero.airborne)jumpStartUntil=Time.time+.16f;
+            if(wasAirborne&&!hero.airborne)landUntil=Time.time+.24f;
+            wasAirborne=hero.airborne;
             bool breaking=warrior&&!hero.Down&&!hero.equipped&&warrior.ArmorBreakPlaying;
-            bool jogging=warrior&&hero.equipped&&!hero.Down&&!hero.airborne&&!hero.guarding&&hero.attackAge>=.48f&&hero.moveSpeed>.15f;
-            bool library=breaking||jogging||(!hero.IsMage&&hero.equipped&&!hero.Down&&hero.attackAge<.48f&&warrior.libraryAttack);
+            bool useAerialSlash=!hero.IsMage&&hero.equipped&&!hero.Down&&hero.airborne&&hero.attackAge<.46f&&warrior&&warrior.equipped&&warrior.equipped.HasState(0,Animator.StringToHash("SwordAerialA"));
+            bool jogging=warrior&&hero.equipped&&!hero.Down&&!hero.airborne&&Time.time>=landUntil&&!hero.guarding&&hero.attackAge>=.48f&&hero.moveSpeed>.15f;
+            bool library=breaking||jogging||(!hero.IsMage&&hero.equipped&&!hero.Down&&!useAerialSlash&&hero.attackAge<.48f&&warrior.libraryAttack);
             bool punch=warrior&&!hero.equipped&&!hero.Down&&!breaking&&hero.attackAge<warrior.punchDuration&&warrior.libraryBare;
             if(hero.IsMage)next=mage.animator;
             else
@@ -60,10 +66,16 @@ namespace Kingdoms.Survival
             if(hero.IsMage)clip=hero.Down?"Idle":hero.attackAge<.36f?(hero.airborne?"AirCast":"Cast"):hero.airborne?"Jump":moving?"Walk":"Idle";
             else if(breaking)clip="ShieldBreak";
             else if(jogging)clip="JogEquipped";
+            else if(useAerialSlash)clip="SwordAerialA";
             else if(library)clip="SwordAttack";
             else if(punch)clip="PunchJab";
             else if(hero.Down)clip=hero.equipped?"ReadyEquipped":"Ready";
-            else if(hero.airborne&&hero.attackAge>=.3f)clip=hero.equipped?"JumpEquipped":"Jump";
+            else if(hero.airborne&&hero.attackAge>=.3f)
+            {
+                string js=hero.equipped?"JumpStartEquipped":"JumpStart";
+                clip=(Time.time<jumpStartUntil&&active&&active.HasState(0,Animator.StringToHash(js)))?js:(hero.equipped?"JumpEquipped":"Jump");
+            }
+            else if(Time.time<landUntil)clip=hero.equipped?"LandEquipped":"Land";
             else if(hero.attackAge<.3f)clip=hero.equipped?"SwordSlash":"Punch";
             else if(hero.guarding)clip=Time.time<impactUntil?"BlockImpact":"Guard";
             else clip=moving?(hero.equipped?"RunEquipped":"Run"):(hero.equipped?"ReadyEquipped":"Ready");
@@ -113,9 +125,11 @@ namespace Kingdoms.Survival
         public SurvivalEnemy enemy;
         GameObject model,shield;
         Animator animator;
+        ArcadeFireBurnDeath fireBurn;
+        bool fireBurnStarted;
         string state;
         int attack,health,resistance,finalStagger;
-        float heldUntil,hitFlashUntil;
+        float heldUntil,hitFlashUntil,nextHitAnimAt;
         bool usingGiantRig,wasHitFlashing;
         Renderer[] cachedRenderers;
         MaterialPropertyBlock hitFlashBlock;
@@ -166,10 +180,25 @@ namespace Kingdoms.Survival
             bool restart=false;
             float animSpeed=1f;
             bool tookDamage = enemy.health < health;
-            if (enemy.Giant && tookDamage && enemy.health > 0)
+            if (tookDamage && enemy.health > 0)
                 hitFlashUntil = Time.time + 0.14f;
 
-            if(enemy.health<=0)next="Fall";
+            if(enemy.health<=0)
+            {
+                next="Fall";
+                if(!fireBurnStarted)
+                {
+                    fireBurnStarted=true;
+                    if(!fireBurn) fireBurn=gameObject.AddComponent<ArcadeFireBurnDeath>();
+                    fireBurn.Begin(model ? model : gameObject, 1.32f);
+                }
+            }
+            else if(fireBurnStarted)
+            {
+                fireBurnStarted=false;
+                fireBurn?.Restore();
+            }
+            if(enemy.health<=0) { }
             else if(enemy.shieldHealth<resistance&&enemy.shieldHealth>0){next="ShieldImpact";restart=true;heldUntil=Time.time+.37f;}
             else if(attack!=enemy.attackSerial)
             {
@@ -198,7 +227,7 @@ namespace Kingdoms.Survival
                     next = enemy.moveSpeed > .1f ? "Walk" : "Idle";
                 }
             }
-            else if(tookDamage){next="Hit";restart=true;heldUntil=Time.time+.4f;}
+            else if(tookDamage && Time.time >= nextHitAnimAt){next="Hit";restart=true;heldUntil=Time.time+.38f;nextHitAnimAt=Time.time+2.6f;}
             else if(Time.time>=heldUntil)next=enemy.moveSpeed>.1f?enemy.Bomber&&Vector3.Dot(movement,enemy.heading)<0?"WalkBack":"Walk":"Idle";
             health=enemy.health;resistance=enemy.shieldHealth;attack=enemy.attackSerial;finalStagger=enemy.finalStaggerSerial;
             if(next!=null&&(next!=state||restart))
@@ -208,8 +237,8 @@ namespace Kingdoms.Survival
                 else animator.CrossFadeInFixedTime(next,.065f,0,0);
                 state=next;
             }
-            // Brief visual armor/flesh flash when Giant shrugs off hits mid-march or mid-swing!
-            if (enemy.Giant && cachedRenderers != null)
+            // Brief visual armor/flesh flash when an enemy takes a hit without staggering!
+            if (cachedRenderers != null)
             {
                 bool flashing = enemy.health > 0 && Time.time < hitFlashUntil;
                 if (flashing)

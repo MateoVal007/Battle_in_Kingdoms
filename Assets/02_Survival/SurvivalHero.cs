@@ -39,14 +39,16 @@ namespace Kingdoms.Survival
         public void Tick(SurvivalCommand input,float dt)
         {
             if(!agent)return;
-            if(input.LifeSerial!=lifeSerial){lifeSerial=input.LifeSerial;if(UseLife()){clickSerial=input.ClickSerial;moveSpeed=0;return;}}
-            if(Down){guarding=false;moveSpeed=0;jumpSerial=input.JumpSerial;if(airborne)MoveAir(default,dt);if(agent.enabled&&agent.isOnNavMesh)agent.isStopped=true;return;}
+            // Ignore dropped-packet default(SurvivalCommand) serial resets so packet loss NEVER causes ghost jumps or spell casts!
+            bool droppedPacket = input.JumpSerial == 0 && input.UseSerial == 0 && input.LifeSerial == 0 && input.CycleSerial == 0 && !input.HasAim && !input.Attack && input.Move.sqrMagnitude < 0.0001f;
+            if(!droppedPacket && input.LifeSerial>lifeSerial){lifeSerial=input.LifeSerial;if(UseLife()){clickSerial=input.ClickSerial;moveSpeed=0;return;}}
+            if(Down){guarding=false;moveSpeed=0;if(!droppedPacket && input.JumpSerial>jumpSerial)jumpSerial=input.JumpSerial;if(airborne)MoveAir(default,dt);if(agent.enabled&&agent.isOnNavMesh)agent.isStopped=true;return;}
             attackAge+=dt;attackCooldown=Mathf.Max(0,attackCooldown-dt);
-            if(input.CycleSerial!=cycleSerial)
+            if(!droppedPacket && input.CycleSerial!=cycleSerial)
             {selectedSpell=(selectedSpell+(input.CycleSerial-cycleSerial)%3+3)%3;cycleSerial=input.CycleSerial;protectedByMagic=false;}
-            bool use=input.UseSerial!=useSerial;useSerial=input.UseSerial;
-            if(protectedByMagic){protection=Mathf.Max(0,protection-dt);if(protection<=0)protectedByMagic=false;}
-            if(input.JumpSerial!=jumpSerial){jumpSerial=input.JumpSerial;if(!airborne&&jumpMotor.isGrounded&&arena.phase!=ArenaPhase.Victory)BeginJump();}
+            bool use=!droppedPacket && input.UseSerial>useSerial;if(use)useSerial=input.UseSerial;
+            if(protectedByMagic){protection=Mathf.Max(0,protection-dt);if(protection<=0){protectedByMagic=false;BattleSoundManager.Play(BattleSfx.ShieldDesactivation,0.85f);}}
+            if(!droppedPacket && input.JumpSerial>jumpSerial){jumpSerial=input.JumpSerial;if(!airborne&&jumpMotor.isGrounded&&arena.phase!=ArenaPhase.Victory)BeginJump();}
             guarding=!IsMage&&equipped&&input.Guard&&!airborne;
             if(guarding)Face(input);
             bool stopped=guarding||attackAge<.18f||arena.phase==ArenaPhase.Victory;
@@ -60,18 +62,22 @@ namespace Kingdoms.Survival
             if(!guarding&&desired.sqrMagnitude>.02f&&attackAge>.45f)heading=Vector3.ProjectOnPlane(desired,Vector3.up).normalized;
             bool special=use&&IsMage;
             if(special&&selectedSpell==2)
-                protectedByMagic=!protectedByMagic&&protection>0;
+            {
+                bool nextShield=!protectedByMagic&&protection>0;
+                if(nextShield!=protectedByMagic)BattleSoundManager.Play(nextShield?BattleSfx.ShieldEnergyActive:BattleSfx.ShieldDesactivation,0.88f);
+                protectedByMagic=nextShield;
+            }
             else if(special&&attackCooldown<=0)
             {
                 bool charged=selectedSpell==0?fire>0:ice>0;
-                if(charged){Face(input);if(selectedSpell==0)fire--;else ice--;attackSerial++;attackAge=0;attackCooldown=.38f;Cast(input,selectedSpell==1,selectedSpell==0);}
+                if(charged){Face(input);if(selectedSpell==0)fire--;else ice--;attackSerial++;attackAge=0;attackCooldown=.54f;Cast(input,selectedSpell==1,selectedSpell==0);}
                 else arena.notice="Sin cargas de "+VillageHero.ItemNames[selectedSpell]+" · busca otro libro por el mapa";
             }
             else if(input.Attack&&!special&&attackCooldown<=0)
             {
                 Face(input);
-                attackSerial++;attackAge=0;attackCooldown=IsMage?.38f:equipped?.52f:.35f;
-                if(IsMage)Cast(input,false,false);else {meleePending=true;hitDelay=.14f;}
+                attackSerial++;attackAge=0;attackCooldown=IsMage?.54f:equipped?.52f:.35f;
+                if(IsMage)Cast(input,false,false);else {BattleSoundManager.Play(equipped?BattleSfx.SwordAttack:BattleSfx.Punch,0.85f);meleePending=true;hitDelay=.14f;}
             }
             if(meleePending)
             {
@@ -79,14 +85,19 @@ namespace Kingdoms.Survival
                 if(hitDelay<=0)
                 {
                     meleePending=false;
+                    bool hitAny=false,hitArmored=false;
                     foreach(var enemy in arena.enemies)
                     {
                         if(!enemy||enemy.health<=0)continue;
                         var d=enemy.transform.position-transform.position;
                         if(Mathf.Abs(d.y)>(enemy.Giant?3:1.8f))continue;d.y=0;
                         if(d.magnitude<(equipped?2.7f:1.8f)&&Vector3.Dot(d.normalized,heading)>.25f&&arena.ClearLine(transform.position+Vector3.up,enemy.transform.position+Vector3.up))
-                            enemy.Hit(equipped?28:12,false,transform.position,false);
+                        {
+                            if(enemy.Giant||enemy.shieldHealth>0)hitArmored=true;
+                            enemy.Hit(equipped?28:12,false,transform.position,false);hitAny=true;
+                        }
                     }
+                    if(hitAny)BattleSoundManager.Play(equipped?(hitArmored?BattleSfx.SwordHit:BattleSfx.SwordSliceHit):BattleSfx.PunchHit,0.88f);
                 }
             }
         }
@@ -96,6 +107,9 @@ namespace Kingdoms.Survival
         }
         void Cast(SurvivalCommand input,bool frozen,bool flame)
         {
+            if(flame)BattleSoundManager.Play(BattleSfx.FireMagic,0.85f);
+            else if(frozen)BattleSoundManager.Play(BattleSfx.IceMagic,0.85f);
+            else BattleSoundManager.Play(BattleSfx.MagicProyectileNormal,0.78f);
             Vector3 from=transform.position+Vector3.up*1.15f+heading*.7f;
             Vector3 aim=input.HasAim?input.Aim+Vector3.up:from+heading*30;
             var direction=aim-from;if(Vector3.Dot(Vector3.ProjectOnPlane(direction,Vector3.up),heading)<.1f)direction=heading;
@@ -111,26 +125,38 @@ namespace Kingdoms.Survival
             if(!jumpMotor.enabled)jumpMotor.enabled=true;
             if(!agent.enabled)AttachPlanner();
             bool planning=agent.enabled&&agent.isOnNavMesh;
-            if(planning)agent.nextPosition=transform.position;
-            if(input.ClickSerial!=clickSerial)
-            {clickSerial=input.ClickSerial;if(planning&&NavMesh.SamplePosition(input.Destination,out var hit,2,NavMesh.AllAreas))agent.SetDestination(hit.position);}
+            if(planning){agent.nextPosition=transform.position;if(agent.hasPath)agent.ResetPath();}
             Vector3 move=Vector3.zero;
-            if(!stopped)
-            {
-                if(input.Move.sqrMagnitude>.01f){if(planning)agent.ResetPath();move=new Vector3(input.Move.x,0,input.Move.y).normalized*5.5f;}
-                else if(planning&&agent.hasPath&&!agent.pathPending&&agent.remainingDistance>agent.stoppingDistance+.02f)
-                    move=Vector3.ClampMagnitude(Vector3.ProjectOnPlane(agent.desiredVelocity,Vector3.up),5.5f);
-            }
+            if(!stopped && input.Move.sqrMagnitude>.01f)
+                move=new Vector3(input.Move.x,0,input.Move.y).normalized*5.5f;
             verticalVelocity=jumpMotor.isGrounded?-2:Mathf.Max(-24,verticalVelocity-24*dt);
             var before=transform.position;var flags=jumpMotor.Move((move+Vector3.up*verticalVelocity)*dt);
+            ClampInsideArenaBounds();
             moveSpeed=Vector3.ProjectOnPlane(transform.position-before,Vector3.up).magnitude/Mathf.Max(.0001f,dt);
             if((flags&CollisionFlags.Below)==0&&!jumpMotor.isGrounded)
             {
-                // The navigation mesh plans click paths; physical support decides whether we fall.
-                airborne=true;airHasGoal=planning&&agent.hasPath;airGoal=airHasGoal?agent.destination:transform.position;
+                airborne=true;airHasGoal=false;
                 if(agent.enabled)agent.enabled=false;
             }
             else if(planning)agent.nextPosition=transform.position;
+        }
+        void ClampInsideArenaBounds()
+        {
+            Vector3 p=transform.position;
+            // Inner stone faces of the 3D fortress walls (thickness 2.2m) sit at X=±28.4, Z=-53.9, Z=+18.5.
+            // Keep hero capsule + visual body cleanly inside so characters NEVER clip into the stone walls!
+            float cx=Mathf.Clamp(p.x,-27.90f,27.90f);
+            float cz=Mathf.Clamp(p.z,-53.35f,18.00f);
+            // Prevent clipping through the solid north terrace masonry wall below the upper terrace
+            bool inStairSlot=Mathf.Abs(cx-(-18f))<1.95f||Mathf.Abs(cx-18f)<1.95f;
+            if(cz>11.45f&&p.y<3.35f&&!inStairSlot)cz=11.45f;
+            if(Mathf.Abs(cx-p.x)>0.001f||Mathf.Abs(cz-p.z)>0.001f)
+            {
+                bool wasEn=jumpMotor&&jumpMotor.enabled;
+                if(wasEn)jumpMotor.enabled=false;
+                transform.position=new Vector3(cx,p.y,cz);
+                if(wasEn)jumpMotor.enabled=true;
+            }
         }
         void AttachPlanner()
         {
@@ -142,12 +168,11 @@ namespace Kingdoms.Survival
         }
         void MoveAir(SurvivalCommand input,float dt)
         {
-            if(input.ClickSerial!=clickSerial){clickSerial=input.ClickSerial;airGoal=input.Destination;airHasGoal=true;}
+            airHasGoal=false;
             Vector3 move=new Vector3(input.Move.x,0,input.Move.y);
-            if(move.sqrMagnitude>.01f)airHasGoal=false;
-            else if(airHasGoal){move=Vector3.ProjectOnPlane(airGoal-transform.position,Vector3.up);if(move.magnitude<.2f)move=Vector3.zero;}
             verticalVelocity-=24*dt;
             var flags=jumpMotor.Move(move.normalized*5.5f*dt+Vector3.up*(verticalVelocity*dt));
+            ClampInsideArenaBounds();
             if((flags&CollisionFlags.Above)!=0&&verticalVelocity>0)verticalVelocity=0;
             if(verticalVelocity<=0&&(jumpMotor.isGrounded||(flags&CollisionFlags.Below)!=0))Land();
             if(transform.position.y< -8){Land();Revive(arena.SafePoint(spawn),Mathf.Max(1,health));}
@@ -175,9 +200,10 @@ namespace Kingdoms.Survival
             if(protectedByMagic){blocked=true;return false;}
             var incoming=Vector3.ProjectOnPlane(source-transform.position,Vector3.up).normalized;
             if(blockable&&guarding&&equipped&&Vector3.Dot(incoming,heading)>.15f)
-            {blocked=true;armor=Mathf.Max(0,armor-Mathf.Max(1,damage/2));immuneUntil=Time.time+.18f;if(armor==0)equipped=false;view?.Impact();return false;}
+            {blocked=true;BattleSoundManager.Play(BattleSfx.ShieldImpact,0.9f);armor=Mathf.Max(0,armor-Mathf.Max(1,damage/2));immuneUntil=Time.time+.18f;if(armor==0){equipped=false;BattleSoundManager.Play(BattleSfx.LostArmor,0.92f);}view?.Impact();return false;}
+            bool hadEquip=equipped&&armor>0;
             int absorbed=equipped?Mathf.Min(armor,damage/2):0;armor-=absorbed;health=Mathf.Max(0,health-damage+absorbed);
-            if(armor==0)equipped=false;immuneUntil=Time.time+3;
+            if(armor==0){equipped=false;if(hadEquip)BattleSoundManager.Play(BattleSfx.LostArmor,0.92f);}immuneUntil=Time.time+3;
             if(Down)
             {
                 deathPosition=arena.SafePoint(transform.position);hasDeathPosition=true;
@@ -189,7 +215,7 @@ namespace Kingdoms.Survival
             return true;
         }
         public void AddStars(int amount){stars+=amount;while(stars>=100){stars-=100;lives++;arena.notice="100 estrellas · +1 vida propia";}}
-        public bool UseLife(){if(arena.phase==ArenaPhase.Defeat||arena.TeamWiped||!Down||lives<=0)return false;lives--;Revive(arena.SafePoint(DeathPosition),100);return true;}
+        public bool UseLife(){if(arena.phase==ArenaPhase.Defeat||arena.TeamWiped||!Down||lives<=0)return false;lives--;BattleSoundManager.Play(BattleSfx.RessurectionPlayer,0.92f);Revive(arena.SafePoint(DeathPosition),100);return true;}
         public void Revive(Vector3 at,int hp)
         {
             health=hp;hasDeathPosition=false;immuneUntil=Time.time+3;airborne=false;verticalVelocity=0;airHasGoal=false;GroundY=at.y;

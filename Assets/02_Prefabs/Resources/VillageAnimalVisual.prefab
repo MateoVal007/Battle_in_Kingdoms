@@ -62,27 +62,27 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
       propertyPath: m_LocalScale.x
-      value: 0.97113615
+      value: 0.97113585
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
       propertyPath: m_LocalScale.y
-      value: 0.97113615
+      value: 0.97113585
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
       propertyPath: m_LocalScale.z
-      value: 0.97113615
+      value: 0.97113585
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -0.11336759
+      value: -0.24551989
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
       propertyPath: m_LocalPosition.y
-      value: -0.00027969657
+      value: -0.0002795807
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0.1063763
+      value: -0.043554466
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
       propertyPath: m_LocalRotation.w
@@ -112,14 +112,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: -6659765171956443187, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: -0.05181797
-      objectReference: {fileID: 0}
-    - target: {fileID: -6659765171956443187, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
-      propertyPath: m_LocalRotation.z
-      value: 0.05195981
-      objectReference: {fileID: 0}
+    - target: {fileID: -3891940945566645978, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 8638b48e821cf12458a649dd7cf18dec, type: 2}
     - target: {fileID: 919132149155446097, guid: db39526b5d4e55949977268a051c1c5f, type: 3}
       propertyPath: m_Name
       value: Character3_Animal

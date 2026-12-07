@@ -78,7 +78,7 @@ namespace Kingdoms.ShootEmUp
                     if (kind == ModeGateKind.FlightStart)
                         manager.BeginTransitionToFlight(transform.position.x + 2f, flightEndX, flightBaseY);
                     else if (kind == ModeGateKind.ExitGoal)
-                        manager.TriggerVictory();
+                        manager.RequestVictorySequence();
                     break;
                 }
             }

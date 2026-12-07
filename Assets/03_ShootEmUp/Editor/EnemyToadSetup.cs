@@ -18,7 +18,7 @@ namespace Kingdoms.ShootEmUp.Editor
         const string ControllerPath = Folder + "EnemyToad.controller";
         const string PrefabFolder = "Assets/02_Prefabs/Resources/";
         const string ScenePath = "Assets/00_Scenes/ShootEmUp_03.unity";
-        const string GuardKey = "BIK_EnemyToadSetup_v1";
+        const string GuardKey = "BIK_EnemyToadSetup_v2";
 
         public static readonly string[] VariantNames =
         {
@@ -48,9 +48,10 @@ namespace Kingdoms.ShootEmUp.Editor
 
             bool allPrefabsReady = VariantNames.All(v => AssetDatabase.LoadAssetAtPath<GameObject>(PrefabFolder + "EnemyToad_" + v + ".prefab") != null);
             bool controllerReady = AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath) != null;
+            bool burnMatReady = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/VFX/ToadArcadeBurnDeath.mat") != null;
 
             SessionState.SetBool(GuardKey, true);
-            if (!allPrefabsReady || !controllerReady)
+            if (!allPrefabsReady || !controllerReady || !burnMatReady)
                 SetupAllAndPatchScene();
         }
 
@@ -123,6 +124,25 @@ namespace Kingdoms.ShootEmUp.Editor
             var mEliteObs   = MakeSolidMat("Elite_Obsidian", new Color(0.10f, 0.11f, 0.15f), 0.84f, 0.74f);
             var mEliteGold  = MakeSolidMat("Elite_Gold",     new Color(0.96f, 0.76f, 0.20f), 0.92f, 0.80f);
             var mEliteEm    = MakeEmissiveMat("Elite_Emerald", new Color(0.18f, 1.00f, 0.64f), new Color(0.20f, 1.45f, 0.88f) * 2.2f);
+
+            // Pre-build Arcade Flame-Burn Death material in Resources/VFX so it is ALWAYS bundled in standalone builds!
+            EnsureFolder("Assets/Resources/VFX");
+            var burnShader = Shader.Find("BattleInKingdoms/ToadArcadeBurnDeath");
+            if (burnShader)
+            {
+                var burnMat = EnsureMaterial("Assets/Resources/VFX/ToadArcadeBurnDeath.mat", burnShader);
+                burnMat.SetFloat("_BurnProgress", 0f);
+                burnMat.SetFloat("_WaveFreq", 20f);
+                burnMat.SetFloat("_WaveAmp", 0.22f);
+                EditorUtility.SetDirty(burnMat);
+            }
+            var miniBlastShader = Shader.Find("BattleInKingdoms/ArcadeMiniExplosion");
+            if (miniBlastShader)
+            {
+                var miniMat = EnsureMaterial("Assets/Resources/VFX/ArcadeMiniExplosion.mat", miniBlastShader);
+                miniMat.SetFloat("_Progress", 0f);
+                EditorUtility.SetDirty(miniMat);
+            }
 
             // 3) Configure all 4 FBX ModelImporters (Generic rig + embedded Idle/Shoot/Hit/Death clips + remapped URP materials)
             for (int i = 0; i < VariantNames.Length; i++)

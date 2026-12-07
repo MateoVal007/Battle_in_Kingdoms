@@ -72,7 +72,7 @@ namespace Kingdoms.ShootEmUp
         public static ShootEmUpCommand SampleCommand(ShootEmUpHero hero, ShootEmUpManager manager, float dt, ref float cachedAimDeg)
         {
             var cmd = new ShootEmUpCommand();
-            if (!Application.isFocused) return cmd;
+            if (!Application.isFocused || Kingdoms.Menu.BattlePauseMenu.IsPaused) return cmd;
 
             cmd.Move = ReadMove();
             bool flying = hero && hero.IsFlying;
@@ -125,6 +125,7 @@ namespace Kingdoms.ShootEmUp
             cmd.Buttons.Set(3, ChargeHeld);
             cmd.Buttons.Set(4, SpecialHeld);
             cmd.Buttons.Set(5, KeyHeld(Key.C));
+            cmd.Buttons.Set(6, KeyHeld(Key.T));
             return cmd;
         }
     }

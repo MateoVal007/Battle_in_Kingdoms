@@ -29,7 +29,8 @@ namespace Kingdoms.ShootEmUp
                 bool inChamber = focus.x >= 228f && focus.x <= 320f;
                 float camY = inChamber ? Mathf.Clamp(focus.y + 1.4f, 4.2f, 7.6f) : Mathf.Max(4.2f, focus.y + 2.4f);
                 float camZ = inChamber ? -17.5f : -19.5f;
-                targetPos = new Vector3(focus.x + 1.2f, camY, camZ);
+                float camX = Mathf.Clamp(focus.x + 1.2f, 12.2f, 825f);
+                targetPos = new Vector3(camX, camY, camZ);
                 targetFov = inChamber ? 38f : 35f;
             }
 
@@ -40,24 +41,18 @@ namespace Kingdoms.ShootEmUp
 
         Vector3 ComputeHeroesCenter()
         {
-            // In local mode, frame the actively controlled hero cleanly (inactive partner stays parked without pulling camera!)
-            if (!manager.IsOnlineSession)
-            {
-                var active = manager.heroes[manager.ActiveLocalHero];
-                if (active) return active.transform.position;
-            }
+            // OnFoot mode ALWAYS follows each player's own local character independently (just like Level 1!),
+            // falling back to the surviving partner only if the local hero is down.
+            int idx = Mathf.Clamp(manager.ActiveLocalHero, 0, manager.heroes.Length - 1);
+            var localHero = manager.heroes[idx];
+            if (localHero && !localHero.IsDown)
+                return localHero.transform.position;
 
-            Vector3 sum = Vector3.zero;
-            int count = 0;
-            foreach (var h in manager.heroes)
-            {
-                if (!h || h.IsDown) continue;
-                sum += h.transform.position;
-                count++;
-            }
-            if (count > 0) return sum / count;
-            var fallback = manager.heroes[manager.ActiveLocalHero];
-            return fallback ? fallback.transform.position : Vector3.zero;
+            var partner = manager.heroes[1 - idx];
+            if (partner && !partner.IsDown)
+                return partner.transform.position;
+
+            return localHero ? localHero.transform.position : Vector3.zero;
         }
     }
 }

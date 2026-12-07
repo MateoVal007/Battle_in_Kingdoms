@@ -96,34 +96,34 @@ namespace Kingdoms.Menu
             TabBtnActive = MakeButtonStyle(TexCardSel, TexBtnPrimaryHover, BodyFont, 13, FontStyle.Bold, new Color(1f, 0.92f, 0.60f));
 
             TitleMain = new GUIStyle(GUI.skin.label) { font = TitleFont, fontSize = 38, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
-            TitleMain.normal.textColor = new Color(1.0f, 0.88f, 0.44f);
+            BattleUIStyles.SetTextColor(TitleMain, new Color(1.0f, 0.88f, 0.44f));
 
             TitleBevel = new GUIStyle(TitleMain);
-            TitleBevel.normal.textColor = new Color(0.82f, 0.34f, 0.10f, 0.95f);
+            BattleUIStyles.SetTextColor(TitleBevel, new Color(0.82f, 0.34f, 0.10f, 0.95f));
 
             TitleShadow = new GUIStyle(TitleMain);
-            TitleShadow.normal.textColor = new Color(0.05f, 0.01f, 0.01f, 0.98f);
+            BattleUIStyles.SetTextColor(TitleShadow, new Color(0.05f, 0.01f, 0.01f, 0.98f));
 
             Subtitle = new GUIStyle(GUI.skin.label) { font = HeaderFont, fontSize = 13, fontStyle = FontStyle.Bold };
-            Subtitle.normal.textColor = new Color(0.96f, 0.64f, 0.30f);
+            BattleUIStyles.SetTextColor(Subtitle, new Color(0.96f, 0.64f, 0.30f));
 
             SectionHeader = new GUIStyle(GUI.skin.label) { font = HeaderFont, fontSize = 17, fontStyle = FontStyle.Bold };
-            SectionHeader.normal.textColor = new Color(1.0f, 0.84f, 0.42f);
+            BattleUIStyles.SetTextColor(SectionHeader, new Color(1.0f, 0.84f, 0.42f));
 
             Label = new GUIStyle(GUI.skin.label) { font = BodyFont, fontSize = 14, fontStyle = FontStyle.Bold, wordWrap = true, clipping = TextClipping.Overflow };
-            Label.normal.textColor = new Color(0.96f, 0.93f, 0.86f);
+            BattleUIStyles.SetTextColor(Label, new Color(0.96f, 0.93f, 0.86f));
 
             LabelSingleLine = new GUIStyle(GUI.skin.label) { font = BodyFont, fontSize = 13, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleLeft };
-            LabelSingleLine.normal.textColor = new Color(0.96f, 0.93f, 0.86f);
+            BattleUIStyles.SetTextColor(LabelSingleLine, new Color(0.96f, 0.93f, 0.86f));
 
             Muted = new GUIStyle(GUI.skin.label) { font = BodyFont, fontSize = 12, wordWrap = true };
-            Muted.normal.textColor = new Color(0.78f, 0.76f, 0.78f);
+            BattleUIStyles.SetTextColor(Muted, new Color(0.78f, 0.76f, 0.78f));
 
             BadgeGold = new GUIStyle(GUI.skin.label) { font = HeaderFont, fontSize = 12, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleLeft };
-            BadgeGold.normal.textColor = new Color(1.0f, 0.82f, 0.32f);
+            BattleUIStyles.SetTextColor(BadgeGold, new Color(1.0f, 0.82f, 0.32f));
 
             BadgeCyan = new GUIStyle(GUI.skin.label) { font = BodyFont, fontSize = 13, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleLeft };
-            BadgeCyan.normal.textColor = new Color(0.42f, 0.92f, 1.0f);
+            BattleUIStyles.SetTextColor(BadgeCyan, new Color(0.42f, 0.92f, 1.0f));
 
             InputField = new GUIStyle(GUI.skin.textField)
             {
@@ -136,7 +136,7 @@ namespace Kingdoms.Menu
             InputField.normal.background = TexInput;
             InputField.focused.background = TexInput;
             InputField.hover.background = TexInput;
-            InputField.normal.textColor = new Color(1f, 0.92f, 0.66f);
+            BattleUIStyles.SetTextColor(InputField, new Color(1f, 0.92f, 0.66f));
             InputField.focused.textColor = Color.white;
         }
 
@@ -174,9 +174,7 @@ namespace Kingdoms.Menu
             s.hover.background = hover;
             s.active.background = hover;
             s.focused.background = norm;
-            s.normal.textColor = textCol;
-            s.hover.textColor = Color.white;
-            s.active.textColor = Color.white;
+            BattleUIStyles.SetTextColor(s, textCol);
             return s;
         }
 

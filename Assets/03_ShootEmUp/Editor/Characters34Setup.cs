@@ -7,19 +7,33 @@ using UnityEngine;
 
 namespace Kingdoms.ShootEmUp.Editor
 {
+    [InitializeOnLoad]
     public static class Characters34Setup
     {
+        const string AutoPrefKey = "BIK_Characters34Setup_v4";
         const string Ual1Path = "Assets/05_Characters/WarriorHumanoidTrial/UAL1_Standard.fbx";
         const string Ual2Path = "Assets/06_Animations/Quaternius2/UAL2_Standard.fbx";
         const string PrefabsResources = "Assets/02_Prefabs/Resources/";
 
         const string Char3Folder = "Assets/05_Characters/Character3_Animal/";
         const string Char3Model = "Character3_Animal";
+        const string Char3CustomAnims = Char3Folder + "Character3_CustomAnims.fbx";
         const string Char3Prefab = PrefabsResources + "VillageAnimalVisual.prefab";
 
         const string Char4Folder = "Assets/05_Characters/Character4_Valkiria/";
         const string Char4Model = "Character4_Valkiria";
         const string Char4Prefab = PrefabsResources + "VillageValkyrieVisual.prefab";
+
+        static Characters34Setup()
+        {
+            if (EditorPrefs.GetBool(AutoPrefKey, false)) return;
+            EditorApplication.delayCall += () =>
+            {
+                if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling) return;
+                if (File.Exists(Char3CustomAnims) && SetupAll(silent: true))
+                    EditorPrefs.SetBool(AutoPrefKey, true);
+            };
+        }
 
         [MenuItem("Battle in Kingdoms/Nivel 3/Preparar Character 3 y 4 (Universal Animation Library)")]
         public static void SetupMenu()
@@ -37,11 +51,15 @@ namespace Kingdoms.ShootEmUp.Editor
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
             EnsureFolder(PrefabsResources.TrimEnd('/'));
 
-            // 1. Ensure UAL1 and UAL2 clips have clean Humanoid loop settings without breaking existing Warrior clips
+            // 1. Ensure UAL1, UAL2, and Animal custom bow clips have clean Humanoid loop settings
             ConfigureLibraryLoops(Ual1Path, name => name.EndsWith("_Loop", StringComparison.OrdinalIgnoreCase));
             ConfigureLibraryLoops(Ual2Path, name => name.EndsWith("_Loop", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("|ClimbUp_1m", StringComparison.OrdinalIgnoreCase)
                 || name.Equals("ClimbUp_1m", StringComparison.OrdinalIgnoreCase));
+            if (File.Exists(Char3CustomAnims))
+                ConfigureLibraryLoops(Char3CustomAnims, name => name.IndexOf("Bow_Aim_Neutral", StringComparison.OrdinalIgnoreCase) >= 0
+                    || name.IndexOf("NinjaJump_Idle", StringComparison.OrdinalIgnoreCase) >= 0,
+                    rotationOffset: 180f);
 
             bool ok3 = BuildHeroPrefab(
                 folder: Char3Folder,
@@ -67,7 +85,7 @@ namespace Kingdoms.ShootEmUp.Editor
             return ok3 && ok4;
         }
 
-        static void ConfigureLibraryLoops(string fbxPath, Func<string, bool> shouldLoop)
+        static void ConfigureLibraryLoops(string fbxPath, Func<string, bool> shouldLoop, float rotationOffset = 0f)
         {
             var importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
             if (!importer)
@@ -96,7 +114,8 @@ namespace Kingdoms.ShootEmUp.Editor
             for (int i = 0; i < clips.Length; i++)
             {
                 bool wantLoop = shouldLoop(clips[i].name);
-                if (clips[i].loopTime != wantLoop || clips[i].loopPose != wantLoop || !clips[i].lockRootRotation || !clips[i].lockRootPositionXZ)
+                if (clips[i].loopTime != wantLoop || clips[i].loopPose != wantLoop || !clips[i].lockRootRotation || !clips[i].lockRootPositionXZ
+                    || Mathf.Abs(clips[i].rotationOffset - rotationOffset) > 0.1f)
                 {
                     clips[i].loopTime = wantLoop;
                     clips[i].loopPose = wantLoop;
@@ -105,6 +124,7 @@ namespace Kingdoms.ShootEmUp.Editor
                     clips[i].lockRootPositionXZ = true;
                     clips[i].keepOriginalOrientation = true;
                     clips[i].keepOriginalPositionXZ = true;
+                    clips[i].rotationOffset = rotationOffset;
                     dirty = true;
                 }
             }
@@ -196,6 +216,25 @@ namespace Kingdoms.ShootEmUp.Editor
                 anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                 visual.animator = anim;
 
+                // Ensure rigid wooden bow on Animal Ágil keeps a clean URP Lit dark-wood material
+                if (archetype == HeroArchetype.AgileAnimal)
+                {
+                    var bowTf = inst.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name.IndexOf("Bow", StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (bowTf)
+                    {
+                        string bowMatPath = Char3Folder + "Animal_Bow_Mat.mat";
+                        var lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                        var bmat = AssetDatabase.LoadAssetAtPath<Material>(bowMatPath);
+                        if (!bmat) { bmat = new Material(lit); AssetDatabase.CreateAsset(bmat, bowMatPath); }
+                        bmat.SetColor("_BaseColor", new Color(0.32f, 0.19f, 0.09f, 1f));
+                        bmat.SetFloat("_Smoothness", 0.45f);
+                        bmat.SetFloat("_Metallic", 0.12f);
+                        EditorUtility.SetDirty(bmat);
+                        foreach (var r in bowTf.GetComponentsInChildren<Renderer>(true))
+                            r.sharedMaterial = bmat;
+                    }
+                }
+
                 if (wireWings)
                 {
                     var all = inst.GetComponentsInChildren<Transform>(true);
@@ -222,19 +261,36 @@ namespace Kingdoms.ShootEmUp.Editor
             foreach (var child in sm.states.ToArray())
                 sm.RemoveState(child.state);
 
-            // Exact UAL1 / UAL2 clip names!
+            // Exact UAL1 / UAL2 / Custom Animal clip names!
+            bool isAnimal = archetype == HeroArchetype.AgileAnimal;
             AddState(sm, "Idle", ReadClipExact(Ual1Path, "Idle_Loop"), 1.0f, isDefault: true);
             AddState(sm, "Walk", ReadClipExact(Ual1Path, "Jog_Fwd_Loop"), 1.05f);
             AddState(sm, "Run", ReadClipExact(Ual1Path, "Sprint_Loop"), 1.05f);
             AddState(sm, "CrouchIdle", ReadClipExact(Ual1Path, "Crouch_Idle_Loop"), 1.0f);
             AddState(sm, "CrouchWalk", ReadClipExact(Ual1Path, "Crouch_Fwd_Loop"), 1.1f);
-            AddState(sm, "Jump", ReadClipExact(Ual1Path, "Jump_Loop"), 1.0f);
-            AddState(sm, "Land", ReadClipExact(Ual1Path, "Jump_Land"), 1.2f);
+            if (isAnimal)
+            {
+                AddState(sm, "JumpStart", ReadClipExact(Ual2Path, "NinjaJump_Start", fallbackPath: Ual1Path, fallbackName: "Jump_Start"), 1.35f);
+                AddState(sm, "Jump", ReadClipExact(Ual2Path, "NinjaJump_Idle_Loop", fallbackPath: Ual1Path, fallbackName: "Jump_Loop"), 1.0f);
+                AddState(sm, "Land", ReadClipExact(Ual2Path, "NinjaJump_Land", fallbackPath: Ual1Path, fallbackName: "Jump_Land"), 1.30f);
+                var bowAim = FindClipExact(Char3CustomAnims, "Bow_Aim_Neutral") ?? ReadClipExact(Ual1Path, "Pistol_Idle_Loop", fallbackPath: Ual1Path, fallbackName: "Idle_Loop");
+                var bowShoot = FindClipExact(Char3CustomAnims, "Bow_Shoot") ?? ReadClipExact(Ual1Path, "Pistol_Shoot", fallbackPath: Ual1Path, fallbackName: "Spell_Simple_Shoot");
+                AddState(sm, "BowAim", bowAim, 1.0f);
+                AddState(sm, "FlightIdle", bowAim, 1.0f);
+                AddState(sm, "Shoot", bowShoot, 1.40f);
+                AddState(sm, "ChargedShoot", bowShoot, 1.20f);
+            }
+            else
+            {
+                AddState(sm, "JumpStart", ReadClipExact(Ual1Path, "Jump_Start", fallbackPath: Ual1Path, fallbackName: "Jump_Loop"), 1.30f);
+                AddState(sm, "Jump", ReadClipExact(Ual1Path, "Jump_Loop"), 1.0f);
+                AddState(sm, "Land", ReadClipExact(Ual1Path, "Jump_Land"), 1.2f);
+                AddState(sm, "FlightIdle", ReadClipExact(Ual1Path, "Pistol_Idle_Loop", fallbackPath: Ual1Path, fallbackName: "Idle_Loop"), 1.0f);
+                AddState(sm, "Shoot", ReadClipExact(Ual1Path, "Pistol_Shoot", fallbackPath: Ual1Path, fallbackName: "Spell_Simple_Shoot"), 1.35f);
+                AddState(sm, "ChargedShoot", ReadClipExact(Ual1Path, "Spell_Simple_Shoot", fallbackPath: Ual1Path, fallbackName: "Pistol_Shoot"), 1.25f);
+            }
             AddState(sm, "Climb", ReadClipExact(Ual2Path, "ClimbUp_1m", fallbackPath: Ual1Path, fallbackName: "Jog_Fwd_Loop"), 1.15f);
-            AddState(sm, "FlightIdle", ReadClipExact(Ual1Path, "Pistol_Idle_Loop", fallbackPath: Ual1Path, fallbackName: "Idle_Loop"), 1.0f);
             AddState(sm, "Glide", ReadClipExact(Ual2Path, "NinjaJump_Idle_Loop", fallbackPath: Ual1Path, fallbackName: "Jump_Loop"), 1.0f);
-            AddState(sm, "Shoot", ReadClipExact(Ual1Path, "Pistol_Shoot", fallbackPath: Ual1Path, fallbackName: "Spell_Simple_Shoot"), archetype == HeroArchetype.AgileAnimal ? 1.45f : 1.35f);
-            AddState(sm, "ChargedShoot", ReadClipExact(Ual1Path, "Spell_Simple_Shoot", fallbackPath: Ual1Path, fallbackName: "Pistol_Shoot"), 1.25f);
             AddState(sm, "Hit", ReadClipExact(Ual1Path, "Hit_Chest", fallbackPath: Ual1Path, fallbackName: "Idle_Loop"), 1.15f);
             AddState(sm, "Down", ReadClipExact(Ual1Path, "Death01", fallbackPath: Ual1Path, fallbackName: "Crouch_Idle_Loop"), 1.0f);
 

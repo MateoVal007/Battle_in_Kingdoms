@@ -54,7 +54,8 @@ namespace Kingdoms.ShootEmUp
         float ladderDismountCooldown;
         Vector3 transitionStart;
         Vector3 lastSafeGroundPos;
-        bool prevJumpBtn, prevSpecialBtn, prevComboBtn;
+        float valkyrieTakeoffY;
+        bool prevJumpBtn, prevSpecialBtn, prevComboBtn, prevReviveBtn;
 
         void Awake()
         {
@@ -103,7 +104,14 @@ namespace Kingdoms.ShootEmUp
         // Driven cleanly by ShootEmUpManager (local OR Photon Fusion Host!)
         public void SimulateStep(float dt, ShootEmUpCommand cmd, bool aiControlled)
         {
-            if (!manager || !controller || IsDown || dt <= 0f) return;
+            if (!manager || !controller || dt <= 0f) return;
+
+            bool reviveBtn = cmd.Buttons.IsSet(6);
+            if (!aiControlled && IsDown && reviveBtn && !prevReviveBtn)
+                manager.TryReviveHeroWithLife(id);
+            prevReviveBtn = reviveBtn;
+
+            if (IsDown) return;
             if (manager.Mode == LevelMode.TransitionToFlight || manager.Mode == LevelMode.TransitionToFoot
                 || manager.Mode == LevelMode.Victory || manager.Mode == LevelMode.Defeat)
                 return;
@@ -253,7 +261,13 @@ namespace Kingdoms.ShootEmUp
                 {
                     if (controller.isGrounded)
                     {
+                        if (wasValkyrieGliding)
+                        {
+                            wasValkyrieGliding = false;
+                            BattleSoundManager.Play(BattleSfx.LandingFly, 0.55f, 0.08f, 0.25f);
+                        }
                         IsGliding = false;
+                        valkyrieTakeoffY = transform.position.y;
                         GlideEnergy = Mathf.Min(manager.config.valkyrieGlideDuration,
                             GlideEnergy + manager.config.valkyrieGlideRechargeRate * dt);
                     }
@@ -267,7 +281,9 @@ namespace Kingdoms.ShootEmUp
 
                         if (IsGliding)
                         {
-                            GlideEnergy = Mathf.Max(0f, GlideEnergy - dt);
+                            // Burn glide slightly faster when climbing; still generous enough to reach elevated platforms cleanly
+                            float burn = moveY > 0.1f ? 1.15f : 1.0f;
+                            GlideEnergy = Mathf.Max(0f, GlideEnergy - dt * burn);
                             if (GlideEnergy <= 0f) IsGliding = false;
                         }
                     }
@@ -279,11 +295,22 @@ namespace Kingdoms.ShootEmUp
 
                 if (IsGliding)
                 {
+                    wasValkyrieGliding = true;
+                    TickValkyrieWingAudio(true);
                     Airborne = true;
                     verticalVel = 0f;
-                    float flyY = moveY * manager.config.valkyrieGlideSpeed * 0.72f;
+                    // Comfortable height cap: lets Valkyrie glide nicely over obstacles/enemies without standing on the ceiling!
+                    float maxGlideY = Mathf.Min(valkyrieTakeoffY + 4.1f, 8.6f);
+                    float flyY = moveY * manager.config.valkyrieGlideSpeed * (moveY > 0f ? 0.58f : 0.70f);
+                    if (transform.position.y >= maxGlideY && flyY > 0f) flyY = 0f;
                     motion = new Vector3(moveX * manager.config.valkyrieGlideSpeed * dt, flyY * dt, 0f);
                     controller.Move(motion);
+                    if (transform.position.y > maxGlideY)
+                    {
+                        controller.enabled = false;
+                        transform.position = new Vector3(transform.position.x, maxGlideY, 0f);
+                        controller.enabled = true;
+                    }
                     MoveSpeed = new Vector2(moveX, moveY).magnitude * manager.config.valkyrieGlideSpeed;
                 }
                 else
@@ -328,12 +355,13 @@ namespace Kingdoms.ShootEmUp
                 }
             }
 
-            // Lock Z to 0 lane properly (must disable CharacterController or Unity physics ignores transform.position!)
-            if (Mathf.Abs(transform.position.z) > 0.005f)
+            // Lock Z to 0 lane AND enforce invisible left/right level-edge walls so heroes NEVER walk off-camera into edge voids!
+            float clampedX = Mathf.Clamp(transform.position.x, 1.2f, 835.0f);
+            if (Mathf.Abs(transform.position.z) > 0.005f || Mathf.Abs(clampedX - transform.position.x) > 0.002f)
             {
                 bool wasEnabled = controller.enabled;
                 controller.enabled = false;
-                transform.position = new Vector3(transform.position.x, transform.position.y, 0f);
+                transform.position = new Vector3(clampedX, transform.position.y, 0f);
                 controller.enabled = wasEnabled;
             }
 
@@ -377,6 +405,19 @@ namespace Kingdoms.ShootEmUp
             }
         }
 
+        float nextValkyrieFlapAt;
+        bool wasValkyrieGliding;
+
+        void TickValkyrieWingAudio(bool flapping)
+        {
+            if (!IsValkyrie || IsDown) return;
+            if (flapping && Time.time >= nextValkyrieFlapAt)
+            {
+                BattleSoundManager.Play(BattleSfx.WingValkiriaFlap, IsFlying ? 0.48f : 0.68f, 0.08f, 0.10f);
+                nextValkyrieFlapAt = Time.time + (IsFlying ? 0.62f : 0.44f);
+            }
+        }
+
         void SpawnDoubleJumpRing()
         {
             var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -391,35 +432,25 @@ namespace Kingdoms.ShootEmUp
 
         void HandlePitfall()
         {
+            if (manager.Mode != LevelMode.OnFoot) return; // ONLY on foot — NEVER during Flight!
             PitfallCount++;
             verticalVel = 0f;
             IsClimbing = false;
             IsGliding = false;
             SetCrouching(false);
-
-            // Always apply pitfall damage even during brief recovery frames
-            int fallDmg = manager.config.pitfallDamage;
-            health = Mathf.Max(0, health - fallDmg);
             lastHitAt = Time.time;
 
-            Vector3 safe = lastSafeGroundPos;
-            if (safe.y < -0.5f) safe = manager.CheckpointPos;
-            safe = new Vector3(safe.x, Mathf.Max(0.25f, safe.y + 0.35f), 0f);
+            if (manager.ConsumeLifeOnPitfall(this))
+                return;
 
+            // Out of team lives: hero goes down at checkpoint
+            health = 0;
+            Vector3 cp = manager.CheckpointPos + new Vector3(IsAnimal ? -1.0f : 1.0f, 0.25f, 0f);
             controller.enabled = false;
-            transform.position = safe;
+            transform.position = new Vector3(cp.x, Mathf.Max(0.25f, cp.y), 0f);
             controller.enabled = true;
-
-            if (IsDown)
-            {
-                EnterDownState();
-                manager.SetNotice($"¡{DisplayName} cayó al vacío y quedó fuera de combate!", 3.2f);
-            }
-            else
-            {
-                ImmuneUntil = Time.time + manager.config.hitRecoverySeconds;
-                manager.SetNotice($"¡{DisplayName} cayó al vacío! -{fallDmg} HP", 2.5f);
-            }
+            EnterDownState();
+            manager.SetNotice($"¡{DisplayName} cayó al vacío sin vidas restantes!", 3.2f);
         }
 
         void SetCrouching(bool value)
@@ -449,8 +480,10 @@ namespace Kingdoms.ShootEmUp
         {
             IsClimbing = false;
             IsGliding = false;
+            wasValkyrieGliding = false;
             SetCrouching(false);
             Airborne = true;
+            TickValkyrieWingAudio(true);
 
             Vector2 moveInput;
             bool fireHeld;
@@ -598,6 +631,7 @@ namespace Kingdoms.ShootEmUp
             float muzzleY = IsCrouching ? 0.62f : 1.05f;
             Vector3 muzzle = transform.position + new Vector3(0f, muzzleY, 0f) + new Vector3(dir.x, dir.y, 0f) * 1.02f;
             int styleId = piercing ? 2 : (IsValkyrie ? 1 : 0);
+            BattleSoundManager.Play(IsValkyrie ? BattleSfx.ArrowValkiria : BattleSfx.ArrowAnimal, IsValkyrie ? 0.72f : 0.80f, 0.06f, 0.06f);
             ShootEmUpProjectile.Spawn(
                 muzzle,
                 dir.normalized * (manager.config.flightShotSpeed * speedMul),
@@ -684,15 +718,32 @@ namespace Kingdoms.ShootEmUp
             return null;
         }
 
+        public float LastShieldHitAt { get; private set; } = -10f;
+
         public void TakeDamage(int amount, Vector3 sourcePos)
         {
             if (IsDown || Time.time < ImmuneUntil) return;
+            if (manager && manager.ComboActive)
+            {
+                LastShieldHitAt = Time.time;
+                BattleSoundManager.Play(BattleSfx.ShieldImpact, 0.85f);
+                return;
+            }
 
             if (armor > 0)
             {
-                int absorbed = Mathf.Min(armor, amount);
-                armor -= absorbed;
-                amount -= absorbed;
+                // Energy Shield absorbs the ENTIRE incoming hit cleanly (0 HP damage while shield is up!)
+                armor = Mathf.Max(0, armor - amount);
+                LastShieldHitAt = Time.time;
+                lastHitAt = Time.time;
+                ImmuneUntil = Time.time + manager.config.hitRecoverySeconds;
+                BattleSoundManager.Play(BattleSfx.ShieldImpact, 0.90f);
+                if (armor == 0)
+                {
+                    BattleSoundManager.Play(BattleSfx.ShieldDesactivation, 0.92f);
+                    manager.SetNotice($"¡Escudo de {DisplayName} agotado!", 2.0f);
+                }
+                return;
             }
 
             if (amount > 0) health = Mathf.Max(0, health - amount);
@@ -737,7 +788,6 @@ namespace Kingdoms.ShootEmUp
 
         public void AddArmor(int amount)
         {
-            if (!IsValkyrie) return;
             armor = Mathf.Min(manager.config.maxValkyrieArmor, armor + amount);
         }
 

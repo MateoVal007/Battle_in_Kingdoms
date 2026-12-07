@@ -1,14 +1,14 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!1102 &-3835578252065510506
+--- !u!1102 &-7532775536952254051
 AnimatorState:
   serializedVersion: 6
   m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: Hit
-  m_Speed: 1.25
+  m_Name: Idle
+  m_Speed: 1.05
   m_CycleOffset: 0
   m_Transitions: []
   m_StateMachineBehaviours: []
@@ -20,13 +20,13 @@ AnimatorState:
   m_MirrorParameterActive: 0
   m_CycleOffsetParameterActive: 0
   m_TimeParameterActive: 0
-  m_Motion: {fileID: -1304387373167265313, guid: 64e5b2a768f70564796c4b3346d67855, type: 3}
+  m_Motion: {fileID: -3100369314251171874, guid: 64e5b2a768f70564796c4b3346d67855, type: 3}
   m_Tag: 
   m_SpeedParameter: 
   m_MirrorParameter: 
   m_CycleOffsetParameter: 
   m_TimeParameter: 
---- !u!1102 &-1467198644168869137
+--- !u!1102 &-6518430833348424591
 AnimatorState:
   serializedVersion: 6
   m_ObjectHideFlags: 1
@@ -85,16 +85,16 @@ AnimatorStateMachine:
   m_Name: Base Layer
   m_ChildStates:
   - serializedVersion: 1
-    m_State: {fileID: 5860220793787505906}
+    m_State: {fileID: -7532775536952254051}
     m_Position: {x: 200, y: 0, z: 0}
   - serializedVersion: 1
-    m_State: {fileID: 9094446995274137817}
+    m_State: {fileID: 8424633164476859805}
     m_Position: {x: 235, y: 65, z: 0}
   - serializedVersion: 1
-    m_State: {fileID: -3835578252065510506}
+    m_State: {fileID: 5980287975058776888}
     m_Position: {x: 270, y: 130, z: 0}
   - serializedVersion: 1
-    m_State: {fileID: -1467198644168869137}
+    m_State: {fileID: -6518430833348424591}
     m_Position: {x: 305, y: 195, z: 0}
   m_ChildStateMachines: []
   m_AnyStateTransitions: []
@@ -105,16 +105,16 @@ AnimatorStateMachine:
   m_EntryPosition: {x: 50, y: 120, z: 0}
   m_ExitPosition: {x: 800, y: 120, z: 0}
   m_ParentStateMachinePosition: {x: 800, y: 20, z: 0}
-  m_DefaultState: {fileID: 5860220793787505906}
---- !u!1102 &5860220793787505906
+  m_DefaultState: {fileID: -7532775536952254051}
+--- !u!1102 &5980287975058776888
 AnimatorState:
   serializedVersion: 6
   m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: Idle
-  m_Speed: 1.05
+  m_Name: Hit
+  m_Speed: 1.25
   m_CycleOffset: 0
   m_Transitions: []
   m_StateMachineBehaviours: []
@@ -126,13 +126,13 @@ AnimatorState:
   m_MirrorParameterActive: 0
   m_CycleOffsetParameterActive: 0
   m_TimeParameterActive: 0
-  m_Motion: {fileID: -3100369314251171874, guid: 64e5b2a768f70564796c4b3346d67855, type: 3}
+  m_Motion: {fileID: -1304387373167265313, guid: 64e5b2a768f70564796c4b3346d67855, type: 3}
   m_Tag: 
   m_SpeedParameter: 
   m_MirrorParameter: 
   m_CycleOffsetParameter: 
   m_TimeParameter: 
---- !u!1102 &9094446995274137817
+--- !u!1102 &8424633164476859805
 AnimatorState:
   serializedVersion: 6
   m_ObjectHideFlags: 1

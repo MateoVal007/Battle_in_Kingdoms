@@ -5,13 +5,14 @@ namespace Kingdoms.Menu
     // Kbron obsidian & burnished gold Main Menu UI layered cleanly over the 3D Burning Village Diorama.
     public sealed class MainMenuUI : MonoBehaviour
     {
-        enum ScreenState { Home, CreateRoom, JoinCode, PublicRooms, SoloLocal, RoomLobby }
+        enum ScreenState { Home, CreateRoom, JoinCode, PublicRooms, SoloLocal, RoomLobby, Controls, Audio }
 
         public MenuDioramaController diorama;
         public MainMenuLobby lobby;
 
         MainMenuTheme theme;
         ScreenState screen = ScreenState.Home;
+        int controlsTab;
 
         BattleLevelId draftLevel = BattleLevelId.Level1_Village;
         int draftHostHeroSlot = 0;
@@ -41,6 +42,7 @@ namespace Kingdoms.Menu
 
         void OnGUI()
         {
+            BattleUIStyles.LockSkinLabels();
             if (theme == null) theme = new MainMenuTheme();
 
             // Automatically enter RoomLobby screen once connected to a room
@@ -92,6 +94,12 @@ namespace Kingdoms.Menu
                         break;
                     case ScreenState.RoomLobby:
                         DrawRoomLobby(panel);
+                        break;
+                    case ScreenState.Controls:
+                        BattleControlsPanel.Draw(panel, theme, ref controlsTab, () => screen = ScreenState.Home);
+                        break;
+                    case ScreenState.Audio:
+                        BattleAudioSettingsPanel.Draw(panel, theme, () => screen = ScreenState.Home);
                         break;
                 }
 
@@ -149,7 +157,8 @@ namespace Kingdoms.Menu
             GUI.Label(new Rect(x + 12f, y + 32f, w - 24f, 36f), "• Nivel 1 (Pueblo) y Nivel 2 (Supervivencia):\n   Guerrero y Mago", theme.Label);
             GUI.Label(new Rect(x + 12f, y + 72f, w - 24f, 24f), "• Nivel 3 (Fortaleza Sci-Fi):  Animal Ágil y Valkiria", theme.BadgeCyan);
 
-            if (GUI.Button(new Rect(x, p.yMax - 48f, 176f, 36f), "Salir del juego", theme.DangerBtn))
+            float footW = (w - 16f) / 3f;
+            if (GUI.Button(new Rect(x, p.yMax - 48f, footW, 36f), "Salir", theme.DangerBtn))
             {
 #if UNITY_EDITOR
                 UnityEditor.EditorApplication.isPlaying = false;
@@ -157,6 +166,10 @@ namespace Kingdoms.Menu
                 Application.Quit();
 #endif
             }
+            if (GUI.Button(new Rect(x + footW + 8f, p.yMax - 48f, footW, 36f), "AUDIO", theme.SecondaryBtn))
+                screen = ScreenState.Audio;
+            if (GUI.Button(new Rect(x + (footW + 8f) * 2f, p.yMax - 48f, footW, 36f), "CONTROLES", theme.SecondaryBtn))
+                screen = ScreenState.Controls;
         }
 
         void DrawCreateRoom(Rect p)
@@ -180,26 +193,34 @@ namespace Kingdoms.Menu
             DrawCharacterSplitCards(x, ref y, w, draftLevel, ref draftHostHeroSlot);
             y += 10f;
 
-            // 3. Visibility (Public vs Private) + Room Code
-            GUI.Label(new Rect(x, y, w, 20f), "3. VISIBILIDAD Y CÓDIGO:", theme.BadgeGold);
+            // 3. Visibility (Public needs NO code; Private uses a shareable code!)
+            GUI.Label(new Rect(x, y, w, 20f), "3. TIPO DE SALA:", theme.BadgeGold);
             y += 24f;
             float halfW = (w - 10f) * 0.5f;
             if (GUI.Button(new Rect(x, y, halfW, 34f), "SALA PÚBLICA", draftIsPublic ? theme.TabBtnActive : theme.TabBtn))
                 draftIsPublic = true;
-            if (GUI.Button(new Rect(x + halfW + 10f, y, halfW, 34f), "PRIVADA (CÓDIGO)", !draftIsPublic ? theme.TabBtnActive : theme.TabBtn))
+            if (GUI.Button(new Rect(x + halfW + 10f, y, halfW, 34f), "PRIVADA (CON CÓDIGO)", !draftIsPublic ? theme.TabBtnActive : theme.TabBtn))
                 draftIsPublic = false;
             y += 42f;
 
-            GUI.Label(new Rect(x, y + 4f, 70f, 24f), "Código:", theme.Label);
-            draftCreateCode = GUI.TextField(new Rect(x + 68f, y, w - 184f, 32f), draftCreateCode, 16, theme.InputField).ToUpperInvariant();
-            if (GUI.Button(new Rect(x + w - 108f, y, 108f, 32f), "Aleatorio", theme.SmallBtn))
-                draftCreateCode = BattleMatchConfig.GenerateRoomCode();
+            if (draftIsPublic)
+            {
+                GUI.Label(new Rect(x, y + 2f, w, 34f), "Aparecerá automáticamente en «Salas públicas» sin necesidad de compartir código.", theme.Muted);
+            }
+            else
+            {
+                GUI.Label(new Rect(x, y + 4f, 70f, 24f), "Código:", theme.Label);
+                draftCreateCode = GUI.TextField(new Rect(x + 68f, y, w - 184f, 32f), draftCreateCode, 16, theme.InputField).ToUpperInvariant();
+                if (GUI.Button(new Rect(x + w - 108f, y, 108f, 32f), "Aleatorio", theme.SmallBtn))
+                    draftCreateCode = BattleMatchConfig.GenerateRoomCode();
+            }
             y += 46f;
 
             GUI.enabled = !lobby || !lobby.Busy;
-            if (GUI.Button(new Rect(x, p.yMax - 54f, w - 126f, 40f), "CREAR SALA", theme.PrimaryBtn))
+            if (GUI.Button(new Rect(x, p.yMax - 54f, w - 126f, 40f), draftIsPublic ? "CREAR SALA PÚBLICA" : "CREAR SALA PRIVADA", theme.PrimaryBtn))
             {
-                if (lobby) lobby.CreateRoom(draftCreateCode, draftLevel, draftIsPublic, draftHostHeroSlot);
+                string roomId = draftIsPublic ? BattleMatchConfig.GenerateRoomCode() : draftCreateCode;
+                if (lobby) lobby.CreateRoom(roomId, draftLevel, draftIsPublic, draftHostHeroSlot);
             }
             GUI.enabled = true;
 
@@ -271,13 +292,13 @@ namespace Kingdoms.Menu
                     Rect card = new Rect(4f, 4f + i * 78f, listBox.width - 38f, 72f);
                     GUI.Box(card, "", theme.Card);
                     string freeHero = BattleMatchConfig.HeroName(r.Level, 1 - r.HostHeroSlot);
-                    GUI.Label(new Rect(card.x + 12f, card.y + 6f, card.width - 124f, 24f), $"{r.Code}  ·  {BattleMatchConfig.LevelShort(r.Level)}", theme.LabelSingleLine);
+                    GUI.Label(new Rect(card.x + 12f, card.y + 6f, card.width - 124f, 24f), $"Sala Pública #{i + 1}  ·  {BattleMatchConfig.LevelShort(r.Level)}", theme.LabelSingleLine);
                     GUI.Label(new Rect(card.x + 12f, card.y + 28f, card.width - 124f, 22f), $"Jugadores: {r.PlayerCount}/{r.MaxPlayers}  |  Libre: {freeHero}", theme.BadgeCyan);
                     GUI.Label(new Rect(card.x + 12f, card.y + 49f, card.width - 124f, 20f), BattleMatchConfig.LevelSubtitle(r.Level), theme.Muted);
 
                     GUI.enabled = r.IsOpen && !lobby.Busy;
                     if (GUI.Button(new Rect(card.xMax - 110f, card.y + 18f, 100f, 36f), "ENTRAR", theme.PrimaryBtn))
-                        lobby.JoinRoom(r.Code);
+                        lobby.JoinRoom(r.Code, isPublicEntry: true);
                     GUI.enabled = true;
                 }
                 GUI.EndScrollView();
@@ -315,6 +336,15 @@ namespace Kingdoms.Menu
             y += 24f;
             DrawCharacterSplitCards(x, ref y, w, draftLevel, ref draftHostHeroSlot);
 
+            if (GUI.Button(new Rect(x, p.yMax - 102f, w, 38f), "PROBAR PROTOTIPO 3D · ISLAS CELESTES (MARIO GALAXY)", theme.SecondaryBtn))
+            {
+                BattleMatchConfig.LaunchedFromMenu = true;
+                BattleMatchConfig.IsOnline = false;
+                BattleMatchConfig.IsHost = true;
+                BattleMatchConfig.HostHeroSlot = 0;
+                UnityEngine.SceneManagement.SceneManager.LoadScene("Plataformas3D_Prueba");
+            }
+
             if (GUI.Button(new Rect(x, p.yMax - 54f, w - 126f, 40f), "INICIAR PARTIDA LOCAL", theme.PrimaryBtn))
             {
                 if (lobby) lobby.LaunchSoloLocal(draftLevel, draftHostHeroSlot);
@@ -337,22 +367,34 @@ namespace Kingdoms.Menu
             GUI.Label(new Rect(x, y, w, 26f), isHost ? "SALA DE ESPERA · ANFITRIÓN" : "SALA DE ESPERA · INVITADO", theme.SectionHeader);
             y += 32f;
 
-            // Room code banner + 1-click Copy button (generous height & single-line fit so nothing clips!)
+            // Room banner: Public rooms hide the internal room code completely; Private rooms show the shareable code + Copy button!
             GUI.Box(new Rect(x, y, w, 62f), "", theme.SubPanel);
-            GUI.Label(new Rect(x + 12f, y + 7f, w - 144f, 24f),
-                $"CÓDIGO: {BattleMatchConfig.RoomCode}  ({(BattleMatchConfig.IsPublicRoom ? "PÚBLICA" : "PRIVADA")})",
-                theme.BadgeGold);
-            GUI.Label(new Rect(x + 12f, y + 32f, w - 144f, 24f),
-                $"{BattleMatchConfig.LevelShort(lvl)}  ·  Jugadores: {count}/2",
-                theme.LabelSingleLine);
-            if (GUI.Button(new Rect(x + w - 126f, y + 14f, 116f, 34f), "Copiar código", theme.SmallBtn))
+            if (BattleMatchConfig.IsPublicRoom)
             {
-                GUIUtility.systemCopyBuffer = BattleMatchConfig.RoomCode;
-                copyToast = "¡Copiado!";
-                copyToastUntil = Time.time + 2.2f;
+                GUI.Label(new Rect(x + 12f, y + 7f, w - 24f, 24f),
+                    "SALA PÚBLICA  ·  VISIBLE EN EL LISTADO",
+                    theme.BadgeGold);
+                GUI.Label(new Rect(x + 12f, y + 32f, w - 24f, 24f),
+                    $"{BattleMatchConfig.LevelShort(lvl)}  ·  Jugadores: {count}/2",
+                    theme.LabelSingleLine);
             }
-            if (Time.time < copyToastUntil)
-                GUI.Label(new Rect(x + w - 126f, y + 63f, 118f, 20f), copyToast, theme.BadgeCyan);
+            else
+            {
+                GUI.Label(new Rect(x + 12f, y + 7f, w - 144f, 24f),
+                    $"CÓDIGO PRIVADO: {BattleMatchConfig.RoomCode}",
+                    theme.BadgeGold);
+                GUI.Label(new Rect(x + 12f, y + 32f, w - 144f, 24f),
+                    $"{BattleMatchConfig.LevelShort(lvl)}  ·  Jugadores: {count}/2",
+                    theme.LabelSingleLine);
+                if (GUI.Button(new Rect(x + w - 126f, y + 14f, 116f, 34f), "Copiar código", theme.SmallBtn))
+                {
+                    GUIUtility.systemCopyBuffer = BattleMatchConfig.RoomCode;
+                    copyToast = "¡Copiado!";
+                    copyToastUntil = Time.time + 2.2f;
+                }
+                if (Time.time < copyToastUntil)
+                    GUI.Label(new Rect(x + w - 126f, y + 63f, 118f, 20f), copyToast, theme.BadgeCyan);
+            }
             y += 72f;
 
             // Host can still change the level right in the lobby!

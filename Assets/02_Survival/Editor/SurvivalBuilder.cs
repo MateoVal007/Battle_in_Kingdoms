@@ -41,8 +41,8 @@ namespace Kingdoms.Survival.Editor
             // Tall enclosed medieval fortress hall collision walls (24m high on all 4 sides -> rendered by 3D grey fortress stone WallsGLB!)
             Box("Muralla oeste",new Vector3(-30.5f,12f,-17.5f),new Vector3(1.2f,24.5f,78),rock,true).GetComponent<Renderer>().enabled=false;
             Box("Muralla este",new Vector3(30.5f,12f,-17.5f),new Vector3(1.2f,24.5f,78),rock,true).GetComponent<Renderer>().enabled=false;
-            Box("Muralla norte",new Vector3(0,14f,20.5f),new Vector3(62.5f,20.5f,1.2f),rock,true).GetComponent<Renderer>().enabled=false;
-            Box("Muralla sur interior",new Vector3(0,12f,-56f),new Vector3(62.5f,24.5f,1.2f),rock,true).GetComponent<Renderer>().enabled=false;
+            Box("Muralla norte",new Vector3(0,12f,20.5f),new Vector3(62.5f,24.5f,1.2f),rock,true).GetComponent<Renderer>().enabled=false;
+            Box("Muralla sur interior",new Vector3(0,12f,-54.5f),new Vector3(62.5f,24.5f,1.2f),rock,true).GetComponent<Renderer>().enabled=false;
             // Solid enclosed castle roof/ceiling at Y = 24.2m (camera stays clamped <= 21.5m so ceiling frames the hall!)
             var ceilingMat=Mat("TechoSalón",new Color(.18f,.16f,.15f));
             Box("Techo del gran salón",new Vector3(0,24.5f,-17.5f),new Vector3(63f,1f,79f),ceilingMat,false);

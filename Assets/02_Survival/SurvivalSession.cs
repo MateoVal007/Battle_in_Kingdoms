@@ -41,11 +41,23 @@ namespace Kingdoms.Survival
             }
             else if (BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline)
             {
-                room = string.IsNullOrWhiteSpace(BattleMatchConfig.RoomCode) ? room : BattleMatchConfig.RoomCode;
+                room = string.IsNullOrWhiteSpace(BattleMatchConfig.RoomCode) ? room : BattleMatchConfig.RoomCode.Trim().ToUpperInvariant();
                 if (BattleMatchConfig.IsHost)
-                    Connect(true);
+                    _ = ConnectHostWithRetry();
                 else
                     _ = ConnectClientWithRetry();
+            }
+        }
+
+        async Task ConnectHostWithRetry()
+        {
+            onlineRequested = true;
+            for (int attempt = 1; attempt <= 6; attempt++)
+            {
+                if (!this || Connected) return;
+                if (await ConnectAsync(true) || !this) return;
+                status = $"Reintentando crear sala {room} ({attempt}/6)...";
+                await Task.Delay(650);
             }
         }
 
@@ -56,18 +68,19 @@ namespace Kingdoms.Survival
 
         async Task ConnectClientWithRetry()
         {
-            // Give Host ~0.9s to finish loading Level 2 and open the Photon session, then retry cleanly up to 6 times.
             onlineRequested = true;
-            status = "Esperando al anfitrión en Nivel 2...";
-            await Task.Delay(900);
-            for (int attempt = 1; attempt <= 6; attempt++)
+            status = $"Conectando con anfitrión en sala {room}...";
+            await Task.Delay(300);
+            for (int attempt = 1; attempt <= 40; attempt++)
             {
                 if (!this || Connected) return;
                 bool ok = await ConnectAsync(false);
                 if (ok || !this) return;
-                status = $"Reconectando con anfitrión ({attempt}/6)...";
-                await Task.Delay(1400);
+                status = $"Esperando sala {room} ({attempt}/40)...";
+                await Task.Delay(750);
             }
+            if (this && !Connected)
+                status = $"No se encontró la sala {room} · Pulsa Esc para volver al menú";
         }
 
         public async void Connect(bool host) => await ConnectAsync(host);
@@ -75,7 +88,7 @@ namespace Kingdoms.Survival
         public async Task<bool> ConnectAsync(bool host)
         {
             if (busy || Connected) return Connected;
-            room = (room ?? "").Trim();
+            room = (room ?? "").Trim().ToUpperInvariant();
             if (room.Length < 3)
             {
                 status = "Escribe un nombre de sala de al menos 3 caracteres";
@@ -103,6 +116,7 @@ namespace Kingdoms.Survival
                     PlayerCount = 2,
                     EnableClientSessionCreation = false,
                     IsVisible = false,
+                    IsOpen = true,
                     CustomPhotonAppSettings = settings,
                     SceneManager = go.AddComponent<NetworkSceneManagerDefault>()
                 };
@@ -118,7 +132,8 @@ namespace Kingdoms.Survival
                     : "No se pudo conectar: " + result.ShutdownReason;
                 if (!result.Ok)
                 {
-                    onlineRequested = false;
+                    if (!(BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline))
+                        onlineRequested = false;
                     Destroy(go);
                     runner = null;
                 }
@@ -129,7 +144,8 @@ namespace Kingdoms.Survival
             }
             catch (Exception e)
             {
-                onlineRequested = false;
+                if (!(BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline))
+                    onlineRequested = false;
                 status = "Conexión: " + e.Message;
                 if (runner) Destroy(runner.gameObject);
                 runner = null;
@@ -169,14 +185,29 @@ namespace Kingdoms.Survival
         }
 
         public void OnPlayerJoined(NetworkRunner r, PlayerRef p) { status = "Jugadores: " + r.ActivePlayers.Count() + "/2"; }
-        public void OnPlayerLeft(NetworkRunner r, PlayerRef p) { status = "Compañero desconectado · partida en pausa"; }
+        public void OnPlayerLeft(NetworkRunner r, PlayerRef p)
+        {
+            if (IsHost && r && r.SessionInfo.IsValid) r.SessionInfo.IsOpen = true;
+            status = $"Compañero desconectado · esperando en sala {room} (1/2)";
+        }
         public void OnInputMissing(NetworkRunner r, PlayerRef p, NetworkInput input) { input.Set(default(SurvivalCommand)); }
         public void OnShutdown(NetworkRunner r, ShutdownReason reason)
         {
             status = "Sesión cerrada: " + reason;
             busy = false;
-            onlineRequested = false;
-            if (SurvivalArena.Instance) SurvivalArena.Instance.externalSimulation = false;
+            bool wasHost = (r && r.IsServer) || (BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsHost);
+            if (!wasHost && SurvivalArena.Instance && SurvivalArena.Instance.phase == ArenaPhase.Victory
+                && !BattleCampaignFlow.IsTransitioning && !SurvivalNetworkProbe.Instance)
+            {
+                string code = !string.IsNullOrWhiteSpace(room) ? room : BattleMatchConfig.RoomCode;
+                BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level3_ShootEmUp, true, false, code, BattleMatchConfig.HostHeroSlot);
+                return;
+            }
+            if (!(BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline))
+            {
+                onlineRequested = false;
+                if (SurvivalArena.Instance) SurvivalArena.Instance.externalSimulation = false;
+            }
         }
         public void OnConnectedToServer(NetworkRunner r) { }
         public void OnDisconnectedFromServer(NetworkRunner r, NetDisconnectReason reason) { status = "Desconectado: " + reason; }
@@ -184,7 +215,17 @@ namespace Kingdoms.Survival
         public void OnConnectFailed(NetworkRunner r, NetAddress address, NetConnectFailedReason reason) { status = "No se pudo entrar: " + reason; }
         public void OnSessionListUpdated(NetworkRunner r, List<SessionInfo> list) { }
         public void OnCustomAuthenticationResponse(NetworkRunner r, Dictionary<string, object> data) { }
-        public void OnHostMigration(NetworkRunner r, HostMigrationToken token) { status = "El anfitrión salió · vuelve a crear la sala"; }
+        public void OnHostMigration(NetworkRunner r, HostMigrationToken token)
+        {
+            if (SurvivalArena.Instance && SurvivalArena.Instance.phase == ArenaPhase.Victory
+                && !BattleCampaignFlow.IsTransitioning && !SurvivalNetworkProbe.Instance)
+            {
+                string code = !string.IsNullOrWhiteSpace(room) ? room : BattleMatchConfig.RoomCode;
+                BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level3_ShootEmUp, true, false, code, BattleMatchConfig.HostHeroSlot);
+                return;
+            }
+            status = "El anfitrión salió · vuelve a crear la sala";
+        }
         public void OnReliableDataReceived(NetworkRunner r, PlayerRef p, ReliableKey key, ReadOnlySpan<byte> data) { }
         public void OnReliableDataProgress(NetworkRunner r, PlayerRef p, ReliableKey key, float progress) { }
         public void OnSceneLoadStart(NetworkRunner r) { }

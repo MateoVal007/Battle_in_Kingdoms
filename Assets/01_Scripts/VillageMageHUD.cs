@@ -33,13 +33,18 @@ public static class VillageMageHUD
             fallbackOrbs[i] = MakeFallbackOrbTex(i);
         }
 
-        hintStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 11, fontStyle = FontStyle.Bold, wordWrap = false };
-        hintStyle.normal.textColor = new Color(0.84f, 0.76f, 0.58f);
+        hintStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 11, fontStyle = FontStyle.Bold, wordWrap = false, richText = true };
+        BattleUIStyles.SetTextColor(hintStyle, new Color(0.84f, 0.76f, 0.58f));
     }
 
     public static void Draw(VillageHero mage)
     {
         if (!mage) return;
+        DrawOrbs(mage.selectedItem, mage.fireCharge, mage.iceCharge, mage.protectionCharge, mage.itemActive);
+    }
+
+    public static void DrawOrbs(int selectedItem, float fireCharge, float iceCharge, float protectionCharge, bool protectionActive)
+    {
         EnsureInit();
 
         // Compact sleek forged bronze tray housing ONLY the 3 big live-shader elemental orbs + minimal key hint!
@@ -49,11 +54,11 @@ public static class VillageMageHUD
         for (int i = 0; i < 3; i++)
         {
             float colX = panel.x + 14f + i * 108f;
-            bool selected = mage.selectedItem == i;
-            float charge = mage.ItemCharge(i);
+            bool selected = selectedItem == i;
+            float charge = i == 0 ? fireCharge : i == 1 ? iceCharge : protectionCharge;
             float maxCharge = VillageHero.ItemMaximum(i);
             float frac = Mathf.Clamp01(charge / Mathf.Max(1f, maxCharge));
-            bool activePulse = i == 2 && mage.itemActive && charge > 0f;
+            bool activePulse = i == 2 && protectionActive && charge > 0f;
 
             float orbSize = selected ? 78f : 70f;
             float orbX = colX + (100f - orbSize) * 0.5f;
@@ -80,7 +85,7 @@ public static class VillageMageHUD
             }
         }
 
-        GUI.Label(new Rect(panel.x + 10f, panel.y + 86f, panel.width - 20f, 17f), "Q/E elegir  ·  R usar", hintStyle);
+        GUI.Label(new Rect(panel.x + 10f, panel.y + 86f, panel.width - 20f, 17f), "<color=#FFE066><b>[Q/E]</b></color> elegir  ·  <color=#FFE066><b>[R]</b></color> usar", hintStyle);
     }
 
     static Texture2D MakeFallbackOrbTex(int elem)

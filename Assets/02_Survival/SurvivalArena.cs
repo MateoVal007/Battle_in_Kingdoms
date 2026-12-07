@@ -35,8 +35,12 @@ namespace Kingdoms.Survival
         public readonly List<SurvivalEnemy> enemies = new List<SurvivalEnemy>();
         public readonly List<SurvivalProjectile> projectiles = new List<SurvivalProjectile>();
         public readonly SurvivalCommand[] commands = new SurvivalCommand[2];
+        public bool OnlineModeLocked => (BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline)
+            || (SurvivalSession.Instance && (SurvivalSession.Instance.Connected || SurvivalSession.Instance.onlineRequested));
         public bool Authoritative => !SurvivalSession.Instance || !SurvivalSession.Instance.Connected || SurvivalSession.Instance.IsHost;
-        public bool Running => !SurvivalSession.Instance || (SurvivalSession.Instance.Connected ? SurvivalSession.Instance.PlayerCount == 2 : !SurvivalSession.Instance.onlineRequested);
+        public bool Running => OnlineModeLocked
+            ? (SurvivalSession.Instance && SurvivalSession.Instance.Connected && SurvivalSession.Instance.PlayerCount == 2)
+            : true;
         public int LivingEnemies => enemies.Count(e => e && e.health > 0);
         public int Remaining => LivingEnemies + pending;
         public SurvivalHero Selected => heroes[Mathf.Clamp(activeHero,0,1)];
@@ -48,6 +52,7 @@ namespace Kingdoms.Survival
         public const float DefeatRestartSeconds=3;
         public const float VictoryAdvanceSeconds=4.5f;
         bool level3AdvanceRequested;
+        bool secondGiantSpawned;
         public bool TeamWiped=>heroes!=null&&heroes.Length==2&&heroes.All(h=>h&&h.Down);
         public bool CheckDefeat()
         {
@@ -115,11 +120,12 @@ namespace Kingdoms.Survival
                 activeHero=Mathf.Clamp(BattleMatchConfig.LocalHeroSlot,0,1);
             input=new SurvivalInputReader(this);
             RefreshSuppliesForRound(SupplyRound);
+            SurvivalIntroDialogue.TryStart();
         }
         void OnDestroy(){input?.Dispose();if(navInstance.valid)navInstance.Remove();if(Instance==this)Instance=null;}
         public void SwitchLocalHero()
         {
-            if(phase==ArenaPhase.Defeat||SurvivalSession.Instance&&SurvivalSession.Instance.Connected)return;
+            if(phase==ArenaPhase.Defeat||OnlineModeLocked)return;
             var old=commands[activeHero];old.Move=Vector2.zero;old.Attack=false;old.Guard=false;commands[activeHero]=old;activeHero=1-activeHero;
         }
         void Update()
@@ -140,6 +146,7 @@ namespace Kingdoms.Survival
         void FixedUpdate(){if(!externalSimulation&&Authoritative&&Running)Tick(Time.fixedDeltaTime);}
         public void Tick(float dt)
         {
+            if(SurvivalIntroDialogue.IsActive)return;
             // Latch a team wipe before processing T, so spare lives cannot undo the defeat.
             if(phase==ArenaPhase.Defeat)
             {countdown=Mathf.Max(0,countdown-dt);if(countdown<=0)RestartArena();return;}
@@ -147,12 +154,14 @@ namespace Kingdoms.Survival
             {
                 countdown=Mathf.Max(0,countdown-dt);
                 notice=$"¡JEFE DERROTADO! Pasando al Nivel 3 en {Mathf.CeilToInt(Mathf.Max(0.1f,countdown))} s...";
-                if(countdown<=0&&!level3AdvanceRequested&&!SurvivalNetworkProbe.Instance)
+                bool isOnline=OnlineModeLocked||(SurvivalSession.Instance&&SurvivalSession.Instance.Connected);
+                bool isHost=!isOnline||(SurvivalSession.Instance?SurvivalSession.Instance.IsHost:BattleMatchConfig.IsHost);
+                // Host advances slightly earlier (0.40s) so Host opens Level 3's Photon room BEFORE Client connects!
+                float triggerAt=(isOnline&&isHost)?0.40f:0f;
+                if(countdown<=triggerAt&&!level3AdvanceRequested&&!SurvivalNetworkProbe.Instance)
                 {
                     level3AdvanceRequested=true;
-                    bool isOnline=SurvivalSession.Instance&&SurvivalSession.Instance.Connected;
-                    bool isHost=!isOnline||SurvivalSession.Instance.IsHost;
-                    string roomCode=isOnline?SurvivalSession.Instance.room:BattleMatchConfig.RoomCode;
+                    string roomCode=SurvivalSession.Instance&&!string.IsNullOrWhiteSpace(SurvivalSession.Instance.room)?SurvivalSession.Instance.room:BattleMatchConfig.RoomCode;
                     BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level3_ShootEmUp,isOnline,isHost,roomCode);
                 }
                 return;
@@ -177,6 +186,19 @@ namespace Kingdoms.Survival
                 foreach(var enemy in enemies.ToArray())
                 {if(enemy&&enemy.health>0)enemy.Tick(dt);if(phase==ArenaPhase.Defeat)break;}
                 if(CheckDefeat())return;
+                // When the first Giant Boss drops near half HP (<= 55%), spawn a SECOND Giant from the opposite side of the arena!
+                if(wave==5&&!secondGiantSpawned)
+                {
+                    var firstGiant=enemies.Find(e=>e&&e.Giant&&e.health>0);
+                    if(firstGiant&&firstGiant.health<=Mathf.CeilToInt(firstGiant.maxHealth*0.55f))
+                    {
+                        if(TrySpawnOpposite(FoeKind.Giant,firstGiant.transform.position))
+                        {
+                            secondGiantSpawned=true;
+                            notice="¡UN SEGUNDO GIGANTE HA ENTRADO POR EL OTRO LADO!";
+                        }
+                    }
+                }
                 if(pending==0&&LivingEnemies==0)FinishWave();
             }
             foreach(var shot in projectiles.ToArray())
@@ -194,7 +216,7 @@ namespace Kingdoms.Survival
         public void BeginNextWave()
         {
             if(wave>=5)return;
-            wave++;pending=waveSizes[wave-1];nextSpawn=.6f;phase=ArenaPhase.Wave;
+            wave++;pending=waveSizes[wave-1];nextSpawn=.6f;phase=ArenaPhase.Wave;secondGiantSpawned=false;
             notice="Horda "+wave+" / 5 · vigila las entradas de todos los lados";
         }
         FoeKind Composition()
@@ -218,6 +240,26 @@ namespace Kingdoms.Survival
             }
             return false;
         }
+        public bool TrySpawnOpposite(FoeKind kind,Vector3 avoidPos)
+        {
+            if(entrances==null||entrances.Length==0)return false;
+            Vector3 bestPoint=Vector3.zero;
+            float bestScore=-1f;
+            bool found=false;
+            for(int i=0;i<entrances.Length;i++)
+            {
+                var p=entrances[i];
+                if(!NavMesh.SamplePosition(p,out var hit,2,NavMesh.AllAreas))continue;
+                float distToGiant=Vector3.Distance(hit.position,avoidPos);
+                float minHeroDist=float.PositiveInfinity;
+                foreach(var h in heroes)if(h&&!h.Down)minHeroDist=Mathf.Min(minHeroDist,Vector3.Distance(hit.position,h.transform.position));
+                float score=distToGiant+(minHeroDist>=7f?15f:minHeroDist*1.5f);
+                if(score>bestScore){bestScore=score;bestPoint=hit.position;found=true;}
+            }
+            if(!found)return TrySpawn(kind);
+            SpawnEnemy(kind,bestPoint);
+            return true;
+        }
         public SurvivalEnemy SpawnEnemy(FoeKind kind,Vector3 at)
         {
             var go=new GameObject(kind==FoeKind.Giant?"Gigante de la maza":"Invasor · "+kind);
@@ -231,7 +273,7 @@ namespace Kingdoms.Survival
         {
             foreach(var shot in projectiles.ToArray())if(shot)Destroy(shot.gameObject);projectiles.Clear();
             if(wave==5)
-            {phase=ArenaPhase.Victory;countdown=VictoryAdvanceSeconds;level3AdvanceRequested=false;notice="¡JEFE DERROTADO! Pasando al Nivel 3 en 5 s...";if(exitGate)exitGate.gameObject.SetActive(false);}
+            {phase=ArenaPhase.Victory;countdown=VictoryAdvanceSeconds;level3AdvanceRequested=false;notice="¡JEFE DERROTADO! Pasando al Nivel 3 en 5 s...";if(exitGate){exitGate.gameObject.SetActive(false);BattleSoundManager.Play(BattleSfx.DoorOpen,0.95f);}}
             else
             {
                 phase=ArenaPhase.Rest;countdown=restSeconds;
@@ -271,7 +313,7 @@ namespace Kingdoms.Survival
         {
             foreach(var e in enemies)if(e)Destroy(e.gameObject);enemies.Clear();
             foreach(var p in projectiles)if(p)Destroy(p.gameObject);projectiles.Clear();
-            wave=pending=totalKills=0;LastRoundStars=0;entranceIndex=0;nextSpawn=pickupClock=0;phase=ArenaPhase.Preparation;countdown=restSeconds;
+            wave=pending=totalKills=0;LastRoundStars=0;entranceIndex=0;nextSpawn=pickupClock=0;secondGiantSpawned=false;phase=ArenaPhase.Preparation;countdown=restSeconds;
             for(int i=0;i<commands.Length;i++){var cmd=commands[i];cmd.Move=Vector2.zero;cmd.Attack=cmd.Guard=false;commands[i]=cmd;}
             foreach(var h in heroes)h.ResetHero();foreach(var p in pickups)p.ResetForMatch();RefreshSuppliesForRound(SupplyRound);
             if(exitGate)exitGate.gameObject.SetActive(true);

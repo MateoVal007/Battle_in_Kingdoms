@@ -63,6 +63,23 @@ public class VillageGateSwitch : MonoBehaviour
         SpawnActivationSparks();
     }
 
+    public void ResetSwitch()
+    {
+        CacheStarts();
+        activated = false;
+        pressProgress = 0f;
+        gateProgress = 0f;
+        if (movingPlate) movingPlate.localPosition = plateStartLocal;
+        if (runeCrystal) runeCrystal.localPosition = crystalStartLocal;
+        if (linkedGate)
+        {
+            linkedGate.position = gateStartWorld;
+            linkedGate.gameObject.SetActive(true);
+            foreach (var c in linkedGate.GetComponentsInChildren<Collider>(true))
+                c.enabled = true;
+        }
+    }
+
     void Update()
     {
         CacheStarts();

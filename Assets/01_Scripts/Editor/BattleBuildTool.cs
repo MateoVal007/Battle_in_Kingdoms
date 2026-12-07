@@ -60,6 +60,9 @@ public static class BattleBuildTool
         try { Kingdoms.ShootEmUp.Editor.EnemyToadSetup.SetupAll(silent: true); }
         catch (Exception e) { Debug.LogWarning("[BattleBuildTool] Aviso en EnemyToadSetup: " + e.Message); }
 
+        try { CofreAbiertoSetup.BuildCofreAbierto(); }
+        catch (Exception e) { Debug.LogWarning("[BattleBuildTool] Aviso en CofreAbiertoSetup: " + e.Message); }
+
         AssetDatabase.SaveAssets();
 
         // 2. Sync EditorBuildSettings with all 5 campaign scenes in exact order

@@ -16,7 +16,7 @@ public class VillageStar:MonoBehaviour
  {
   if(!VillageOnline.CanSimulate||!hero||hero.IsDown)return false;
   if(mask!=0)return false;
-  mask=hero.isMage?2:1;hero.AddStars(1);return true;
+  mask=hero.isMage?2:1;hero.AddStars(1);BattleSoundManager.Play(BattleSfx.StarPickUp, 0.65f, 0.08f, 0.05f);return true;
  }
  public void ApplyMask(int value){mask=value;}
  void LateUpdate()

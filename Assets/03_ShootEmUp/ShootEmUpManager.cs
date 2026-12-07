@@ -28,7 +28,9 @@ namespace Kingdoms.ShootEmUp
         [System.NonSerialized] public ShootEmUpCommand automatedCommand;
 
         public bool IsOnlineSession => ShootEmUpSession.Instance && ShootEmUpSession.Instance.Connected;
-        public bool WaitingForOnlinePartner => IsOnlineSession && ShootEmUpSession.Instance.PlayerCount < 2;
+        public bool OnlineModeLocked => (BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline)
+            || (ShootEmUpSession.Instance && (ShootEmUpSession.Instance.Connected || ShootEmUpSession.Instance.onlineRequested));
+        public bool WaitingForOnlinePartner => OnlineModeLocked && (!IsOnlineSession || ShootEmUpSession.Instance.PlayerCount < 2);
         public LevelMode Mode { get; private set; } = LevelMode.OnFoot;
         public int ActiveLocalHero { get; set; } = 0;
         public int TeamLives { get; private set; }
@@ -36,6 +38,9 @@ namespace Kingdoms.ShootEmUp
         public int Score { get; private set; }
         public string Notice { get; private set; } = "Tramo 1 · Animal Ágil y Valkiria — llega al Punto de Vuelo";
         public int RemainingChamberEnemies { get; private set; }
+        public bool InStartGrace => Time.time < startGraceUntil;
+        float startGraceUntil;
+        bool firstFlightGraceUsed;
         public string ChamberGateHint { get; private set; } = "";
 
         // Dedicated Boss Encounter state (synced cleanly to Online Client!)
@@ -69,6 +74,7 @@ namespace Kingdoms.ShootEmUp
         float defeatResetTimer;
         float explosionHoldTimer;
         bool midAirCheckpointSaved;
+        bool victoryDialoguePending;
         float localAimDeg;
         float lastRearAlertAt = -10f;
         Collider chamberEntryWallCollider;
@@ -85,6 +91,7 @@ namespace Kingdoms.ShootEmUp
         {
             Instance = this;
             TeamLives = config.initialTeamLives;
+            startGraceUntil = Time.time + 4.5f;
             EnsureSceneListsPopulated();
         }
 
@@ -139,21 +146,49 @@ namespace Kingdoms.ShootEmUp
             var entryWallGo = GameObject.Find("Muro entrada cámara");
             if (entryWallGo) chamberEntryWallCollider = entryWallGo.GetComponent<Collider>();
 
-            if (BattleMatchConfig.LaunchedFromMenu && !BattleMatchConfig.IsOnline)
+            if (BattleMatchConfig.LaunchedFromMenu)
                 ActiveLocalHero = Mathf.Clamp(BattleMatchConfig.LocalHeroSlot, 0, 1);
 
             if (!ShootEmUpSession.Instance)
                 new GameObject("Sesión Online Nivel 3").AddComponent<ShootEmUpSession>();
 
-            SetNotice("Nivel 3 · Animal Ágil y Valkiria (S agachar · Tab alternar compañero · Online en HUD)", 6f);
+            if (!automatedTestOverride)
+                ShootEmUpIntroDialogue.TryStartIntro();
+
+            // Pre-clear aerial/turret enemies in the first ~7 seconds of Flight 1 (X = 46..108) so ZERO robots
+            // shoot before takeoff or sit in front of you during the 7-second flight practice corridor!
+            foreach (var e in Enemies)
+            {
+                if (!e || e.IsBoss) continue;
+                bool isFlightEnemy = e.kind == EnemyKind.FortressTurret || e.kind == EnemyKind.SkyDrone || e.kind == EnemyKind.SkyGunner;
+                if (isFlightEnemy && e.transform.position.x >= 44f && e.transform.position.x <= 108f)
+                    e.gameObject.SetActive(false);
+            }
+
+            SetNotice(OnlineModeLocked
+                ? "Nivel 3 Online · Animal Ágil y Valkiria (S agachar · Esc: Pausa)"
+                : "Nivel 3 · Animal Ágil y Valkiria (S agachar · Tab alternar compañero)", 6f);
         }
 
         void Update()
         {
-            if (externalClientMode || externalHostSimulation) return;
+            // Never silently fall back to local dual-hero play when this match is Online!
+            if (externalClientMode || externalHostSimulation || OnlineModeLocked) return;
+            if (ShootEmUpIntroDialogue.IsBlockingSimulation)
+            {
+                startGraceUntil = Mathf.Max(startGraceUntil, Time.time + 3.0f);
+                return;
+            }
 
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
+
+            // Local single-player convenience: pressing T revives whichever hero is currently downed!
+            if (!automatedTestOverride && ShootEmUpInput.KeyDown(UnityEngine.InputSystem.Key.T))
+            {
+                for (int i = 0; i < heroes.Length; i++)
+                    if (heroes[i] && heroes[i].IsDown && TryReviveHeroWithLife(i)) break;
+            }
 
             // Local single-player / couch preview: Tab switches between Animal Ágil & Valkiria
             if (!automatedTestOverride && ShootEmUpInput.SwitchHeroDown && Mode != LevelMode.Victory && Mode != LevelMode.Defeat)
@@ -226,7 +261,12 @@ namespace Kingdoms.ShootEmUp
 
         void TickWorld(float dt)
         {
-            if (ComboActiveLeft > 0f) ComboActiveLeft = Mathf.Max(0f, ComboActiveLeft - dt);
+            if (ComboActiveLeft > 0f)
+            {
+                ComboActiveLeft = Mathf.Max(0f, ComboActiveLeft - dt);
+                if (ComboActiveLeft <= 0f)
+                    BattleSoundManager.Play(BattleSfx.ShieldDesactivation, 0.85f);
+            }
             if (ComboCooldownLeft > 0f) ComboCooldownLeft = Mathf.Max(0f, ComboCooldownLeft - dt);
             if (BossAlertLeft > 0f) BossAlertLeft = Mathf.Max(0f, BossAlertLeft - dt);
 
@@ -318,6 +358,22 @@ namespace Kingdoms.ShootEmUp
             {
                 Mode = transitionTarget;
                 bool flying = Mode == LevelMode.Flight;
+                bool startedFirstFlightPractice = false;
+                if (flying && !firstFlightGraceUsed && FlightStartX < 220f)
+                {
+                    firstFlightGraceUsed = true;
+                    startedFirstFlightPractice = true;
+                    // Clear EVERY enemy in the first ~56m of Flight 1 (~7.5 seconds of scroll) so the sky is
+                    // genuinely EMPTY & PEACEFUL to learn 360° flight instead of frozen enemies sitting in your face!
+                    float clearMaxX = FlightStartX + 56f;
+                    foreach (var e in Enemies)
+                    {
+                        if (!e || e.IsBoss) continue;
+                        if (e.transform.position.x >= FlightStartX - 6f && e.transform.position.x <= clearMaxX)
+                            e.gameObject.SetActive(false);
+                    }
+                    SetNotice("¡VUELO 360°! Cielo despejado (7 s) para practicar vuelo con WASD y puntería 360°", 7.0f);
+                }
                 for (int i = 0; i < heroes.Length; i++)
                 {
                     var h = heroes[i];
@@ -337,7 +393,8 @@ namespace Kingdoms.ShootEmUp
                 if (flying)
                 {
                     ScrollX = FlightStartX;
-                    SetNotice("MODO VUELO 360° SCI-FI · Ratón (o J/L) apunta · Clic/F dispara · C combinada", 5.5f);
+                    if (!startedFirstFlightPractice)
+                        SetNotice("MODO VUELO 360° SCI-FI · Ratón (o J/L) apunta · Clic/F dispara · C combinada", 5.5f);
                 }
                 else
                 {
@@ -482,7 +539,7 @@ namespace Kingdoms.ShootEmUp
                 if (gate)
                     BeginTransitionToFoot(gate.transform.position, gate.setsCheckpoint);
                 else if (FlightEndX >= 800f)
-                    TriggerVictory();
+                    RequestVictorySequence();
                 else
                     BeginTransitionToFoot(new Vector3(FlightEndX, 0.05f, 0f), true);
             }
@@ -490,6 +547,7 @@ namespace Kingdoms.ShootEmUp
 
         public void OnFortressCoreDestroyed(Vector3 corePos)
         {
+            BattleSoundManager.Play(BattleSfx.ReactorExplotion, 1.0f, 0.02f, 0.2f);
             BossEncounterLocked = false;
             ActiveBoss = null;
             BossAlertLeft = 0f;
@@ -503,6 +561,11 @@ namespace Kingdoms.ShootEmUp
 
         public void OnDragonBossDefeated(Vector3 dragonPos)
         {
+            BattleSoundManager.StopSfx(
+                BattleSfx.FlappingWingsDragon,
+                BattleSfx.DragonFire,
+                BattleSfx.DragonSound1,
+                BattleSfx.DragonSound2);
             BossEncounterLocked = false;
             ActiveBoss = null;
             BossAlertLeft = 0f;
@@ -511,8 +574,27 @@ namespace Kingdoms.ShootEmUp
             ShootEmUpCoreExplosion.Spawn(dragonPos, 9.2f, new Color(1.0f, 0.58f, 0.15f), 3.0f, () =>
             {
                 explosionHoldTimer = 0f;
-                TriggerVictory();
+                RequestVictorySequence();
             });
+        }
+
+        public void RequestVictorySequence()
+        {
+            if (Mode == LevelMode.Victory || victoryDialoguePending) return;
+            victoryDialoguePending = true;
+            if (!automatedTestOverride)
+            {
+                ShootEmUpIntroDialogue.StartVictory(() =>
+                {
+                    victoryDialoguePending = false;
+                    TriggerVictory();
+                });
+            }
+            else
+            {
+                victoryDialoguePending = false;
+                TriggerVictory();
+            }
         }
 
         public void NotifyRearAmbush()
@@ -549,6 +631,7 @@ namespace Kingdoms.ShootEmUp
             {
                 chamberGate.gameObject.SetActive(false);
                 ChamberGateHint = "";
+                BattleSoundManager.Play(BattleSfx.DoorOpen, 0.92f);
                 SetNotice("¡COMPUERTA ABIERTA! Avanza al Punto de Vuelo 02", 5.0f);
                 return;
             }
@@ -587,6 +670,7 @@ namespace Kingdoms.ShootEmUp
             transitionTarget = LevelMode.Flight;
             transitionTimer = config.modeTransitionDuration;
             Mode = LevelMode.TransitionToFlight;
+            BattleSoundManager.Play(BattleSfx.RisingToFly, 0.92f);
             foreach (var h in heroes)
                 if (h) h.PrepareTransition();
             SetNotice("¡Activando vuelo 360°! Propulsores y alas listos...", config.modeTransitionDuration + 0.3f);
@@ -602,6 +686,7 @@ namespace Kingdoms.ShootEmUp
             transitionTarget = LevelMode.OnFoot;
             transitionTimer = config.modeTransitionDuration;
             Mode = LevelMode.TransitionToFoot;
+            BattleSoundManager.Play(BattleSfx.LandingFly, 0.92f);
             if (chamberEntryWallCollider) chamberEntryWallCollider.enabled = false;
             if (saveCheckpoint)
             {
@@ -645,6 +730,7 @@ namespace Kingdoms.ShootEmUp
                 comboRequester = -1;
                 ComboActiveLeft = config.comboDuration;
                 ComboCooldownLeft = config.comboCooldown;
+                BattleSoundManager.Play(BattleSfx.ShieldEnergyActive, 0.92f);
                 foreach (var h in heroes)
                     if (h) h.GrantInvulnerability(1.2f);
                 SetNotice("¡HABILIDAD COMBINADA ACTIVA! Sobrecarga cooperativa (5 s)", 4.5f);
@@ -716,6 +802,55 @@ namespace Kingdoms.ShootEmUp
 
         public void AddScore(int points) => Score += points;
 
+        public bool TryReviveHeroWithLife(int heroId)
+        {
+            if (Mode == LevelMode.Defeat || Mode == LevelMode.Victory || defeatResetTimer > 0f || TeamLives <= 0)
+                return false;
+            if (heroes == null || heroId < 0 || heroId >= heroes.Length) return false;
+            var h = heroes[heroId];
+            if (!h || !h.IsDown) return false;
+
+            TeamLives = Mathf.Max(0, TeamLives - 1);
+            var partner = heroes[1 - heroId];
+            bool flying = Mode == LevelMode.Flight;
+            Vector3 anchor;
+            if (flying)
+            {
+                bool inView = h.transform.position.x >= ScrollX - config.viewportHalfWidth
+                           && h.transform.position.x <= ScrollX + config.viewportHalfWidth;
+                anchor = inView
+                    ? h.transform.position
+                    : ((partner && !partner.IsDown) ? partner.transform.position : new Vector3(ScrollX - 2f, FlightBaseY, 0f));
+            }
+            else
+            {
+                anchor = h.transform.position.y > -2f
+                    ? h.transform.position
+                    : ((partner && !partner.IsDown) ? partner.transform.position : CheckpointPos);
+            }
+            Vector3 revivePos = flying
+                ? ClampToFlightViewport(anchor)
+                : FindSafeRevivePos(anchor);
+
+            h.ReviveAt(revivePos, config.maxHealth, config.respawnProtectionSeconds, flying);
+            BattleSoundManager.Play(BattleSfx.RessurectionPlayer, 0.95f);
+            IgnoreHeroToHeroCollisions();
+            SetNotice($"{h.DisplayName} revivió con T · Vidas del equipo: {TeamLives}", 3f);
+            return true;
+        }
+
+        public bool ConsumeLifeOnPitfall(ShootEmUpHero h)
+        {
+            if (Mode != LevelMode.OnFoot || !h || TeamLives <= 0) return false;
+            TeamLives--;
+            Vector3 cp = CheckpointPos + new Vector3(h.IsAnimal ? -1.0f : 1.0f, 0.25f, 0f);
+            Vector3 safePos = new Vector3(cp.x, Mathf.Max(0.25f, cp.y), 0f);
+            h.ReviveAt(safePos, config.maxHealth, config.respawnProtectionSeconds, false);
+            IgnoreHeroToHeroCollisions();
+            SetNotice($"¡{h.DisplayName} cayó al vacío! -1 vida · Reanimado en punto de control ({TeamLives} vidas)", 3.0f);
+            return true;
+        }
+
         void HandleTeamDefeat()
         {
             if (defeatResetTimer > 0f || Mode == LevelMode.Defeat) return;
@@ -739,6 +874,7 @@ namespace Kingdoms.ShootEmUp
         {
             defeatResetTimer = 0f;
             explosionHoldTimer = 0f;
+            victoryDialoguePending = false;
             BossEncounterLocked = false;
             ActiveBoss = null;
             BossAlertLeft = 0f;
@@ -795,6 +931,7 @@ namespace Kingdoms.ShootEmUp
             if (externalClientMode) return;
             defeatResetTimer = 0f;
             explosionHoldTimer = 0f;
+            victoryDialoguePending = false;
             BossEncounterLocked = false;
             ActiveBoss = null;
             BossAlertLeft = 0f;
@@ -852,8 +989,17 @@ namespace Kingdoms.ShootEmUp
         Vector3 FindSafeRevivePos(Vector3 near)
         {
             if (Mode == LevelMode.Flight)
-                return ClampToFlightViewport(near + new Vector3(-1.2f, 0.8f, 0f));
-            return new Vector3(near.x - 1f, Mathf.Max(0.2f, near.y + 0.1f), 0f);
+                return ClampToFlightViewport(near);
+            Vector3 probe = new Vector3(near.x, near.y + 2.2f, 0f);
+            var hits = Physics.RaycastAll(probe, Vector3.down, 12f, ~0, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (var hit in hits)
+            {
+                if (!hit.collider || hit.collider.GetComponentInParent<ShootEmUpHero>() || hit.collider.GetComponentInParent<ShootEmUpEnemy>())
+                    continue;
+                return new Vector3(near.x, hit.point.y + 0.08f, 0f);
+            }
+            return new Vector3(near.x, Mathf.Max(0.2f, near.y + 0.1f), 0f);
         }
 
         public Vector3 ClampToFlightViewport(Vector3 pos)

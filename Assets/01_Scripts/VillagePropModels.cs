@@ -4,7 +4,7 @@ public static class VillagePropModels
 {
     public static Transform Attach(GameObject owner, string kind)
     {
-        string key = kind == "Cofre" ? "Cofre" : kind == "Fuego" ? "LibroFuego" : kind == "Hielo" ? "LibroHielo" : kind == "Protección" ? "LibroProteccion" : kind == "Vida extra" ? "VidaExtra" : kind == "Vida extra mago" ? "VidaMago" : null;
+        string key = kind == "Cofre" ? "Cofre" : kind == "CofreAbierto" ? "CofreAbierto" : kind == "Fuego" ? "LibroFuego" : kind == "Hielo" ? "LibroHielo" : kind == "Protección" ? "LibroProteccion" : kind == "Vida extra" ? "VidaExtra" : kind == "Vida extra mago" ? "VidaMago" : null;
         if (kind == "Salud") key = "PocionSalud";
         if (kind == "Armadura" || kind == "Equipo") key = "ItemArmor";
         if (key == null) return null;
@@ -13,19 +13,29 @@ public static class VillagePropModels
         if (existing) return existing;
         var prefab = Resources.Load<GameObject>("VillageProps/" + key);
         if (!prefab) return null;
-        foreach (var renderer in owner.GetComponentsInChildren<Renderer>()) renderer.enabled = false;
+        foreach (var renderer in owner.GetComponentsInChildren<Renderer>(true))
+        {
+            if (renderer.transform == owner.transform || !renderer.transform.name.StartsWith("Modelo · "))
+            {
+                // Only hide placeholder primitives on the owner, NEVER hide another attached 3D model child!
+                bool insideOtherModel = false;
+                for (var t = renderer.transform.parent; t && t != owner.transform; t = t.parent)
+                    if (t.name.StartsWith("Modelo · ")) { insideOtherModel = true; break; }
+                if (!insideOtherModel) renderer.enabled = false;
+            }
+        }
         var holder = new GameObject(name);
         holder.transform.SetParent(owner.transform,false);
         var parentScale = owner.transform.lossyScale;
         holder.transform.localScale = new Vector3(1/parentScale.x,1/parentScale.y,1/parentScale.z);
         var model = Object.Instantiate(prefab,holder.transform,false);
-        model.transform.localRotation = key == "ItemArmor"
+        model.transform.localRotation = key == "ItemArmor" || key == "CofreAbierto"
             ? Quaternion.Euler(0f, 180f, 0f)
             : key == "PocionSalud"
                 ? Quaternion.identity
                 : Quaternion.Euler(key.StartsWith("Libro")?0:-90,180,0);
         var bounds = Bounds(model);
-        bool chest = kind == "Cofre";
+        bool chest = kind == "Cofre" || kind == "CofreAbierto";
         var collider = owner.GetComponent<Collider>();
         Vector3 itemBox = key == "ItemArmor" ? new Vector3(1.05f, 1.05f, 1.05f) : new Vector3(.8f, .7f, .7f);
         var target = chest && collider ? collider.bounds : new Bounds(owner.transform.position, itemBox);

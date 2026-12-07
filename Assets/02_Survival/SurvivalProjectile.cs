@@ -105,6 +105,7 @@ namespace Kingdoms.Survival
                 bombFuse-=dt;
                 if(before>0&&bombFuse<=0)
                 {
+                    BattleSoundManager.Play(BattleSfx.ExplosionBomb,0.90f);
                     velocity=Vector3.zero;
                     foreach(var hero in arena.heroes)
                         if(!hero.Down&&Vector3.Distance(hero.transform.position+Vector3.up*.7f,transform.position)<EnemyBombVisual.BlastRadius&&arena.ClearLine(transform.position,hero.transform.position+Vector3.up*.7f))
@@ -120,7 +121,7 @@ namespace Kingdoms.Survival
             {
                 foreach(var foe in arena.enemies)
                     if(foe&&foe.health>0&&SegmentDistance(from,to,foe.transform.position+Vector3.up*(foe.Giant?1.8f:1))<(foe.Giant?1.2f:.65f))
-                    {foe.Hit(damage,ice,from,true);GetComponent<VillageSpellVisual>()?.Impact();Remove();return;}
+                    {foe.Hit(damage,ice,from,true);BattleSoundManager.Play(BattleSfx.HitMagic,0.80f);GetComponent<VillageSpellVisual>()?.Impact();Remove();return;}
             }
             else foreach(var hero in arena.heroes)
                 if(!hero.Down&&SegmentDistance(from,to,hero.transform.position+Vector3.up)<.65f)

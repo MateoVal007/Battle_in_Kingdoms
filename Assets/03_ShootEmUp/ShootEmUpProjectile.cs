@@ -11,7 +11,7 @@ namespace Kingdoms.ShootEmUp
         public bool fromPlayer;
         public bool freezeOnHit;
         public bool piercing;
-        public int styleId; // 0=Animal (compact shader dagger), 1=Valkyrie (compact 3D arrow), 2=Animal Charged (glowing piercing dagger), 3=EnemyRed
+        public int styleId; // 0=Animal (dagger), 1=Valkyrie (arrow), 2=Animal Charged, 3=Enemy Plasma Bolt, 4=Machine/Turret Laser Dart, 5=Reactor Plasma Orb, 6=Dragon Infernal Fireball
         public bool visualOnly;
 
         float lifeLeft = 3.2f;
@@ -19,10 +19,18 @@ namespace Kingdoms.ShootEmUp
         ShootEmUpManager manager;
         HashSet<ShootEmUpEnemy> piercedTargets;
         Transform spinPivot;
+        Transform spinPivotSecondary;
+        Transform pulseRoot;
+        Vector3 pulseBaseScale = Vector3.one;
+        float spinSpeed = 880f;
         float spinDir = 1f;
 
         static Material matArrowShaft, matArrowTip, matArrowFeather, matArrowTrail;
         static Material matDaggerBlade, matDaggerGuard, matDaggerGrip, matDaggerTrail, matDaggerShaderAura;
+        static Material matEnemyCore, matEnemyShell, matEnemyTrail;
+        static Material matMachineCore, matMachineRing, matMachineTrail;
+        static Material matReactorCore, matReactorRing, matReactorTrail;
+        static Material matDragonCore, matDragonFlame, matDragonShaderAura, matDragonTrail;
 
         static Material LoadGlowMat(ref Material cache, string resName, Color fallback, float glow = 1.35f)
         {
@@ -161,6 +169,183 @@ namespace Kingdoms.ShootEmUp
             return spin;
         }
 
+        static Material GetDragonFireAuraMaterial()
+        {
+            if (matDragonShaderAura) return matDragonShaderAura;
+            matDragonShaderAura = Resources.Load<Material>("VFX/MageFire");
+            if (matDragonShaderAura) return matDragonShaderAura;
+            var sh = Shader.Find("BattleInKingdoms/Mage Fire");
+            if (sh) matDragonShaderAura = new Material(sh);
+            return matDragonShaderAura;
+        }
+
+        static void BuildEnemyPlasmaBolt(GameObject root, ShootEmUpProjectile proj, float scale)
+        {
+            var rootR = root.GetComponent<Renderer>();
+            if (rootR) rootR.enabled = false;
+            root.transform.localScale = Vector3.one;
+            float s = Mathf.Clamp(scale / 0.32f, 0.85f, 1.45f);
+
+            var coreMat  = LoadGlowMat(ref matEnemyCore,  "EnemyPlasmaCore",  new Color(1.0f, 0.96f, 0.72f, 1f), 1.85f);
+            var shellMat = LoadGlowMat(ref matEnemyShell, "EnemyPlasmaShell", new Color(1.0f, 0.24f, 0.14f, 1f), 1.55f);
+            var trailMat = LoadGlowMat(ref matEnemyTrail, "EnemyPlasmaTrail", Color.white, 1.40f);
+
+            var holder = new GameObject("PlasmaEnemigoVFX").transform;
+            holder.SetParent(root.transform, false);
+            proj.pulseRoot = holder;
+            proj.pulseBaseScale = Vector3.one * s;
+            holder.localScale = proj.pulseBaseScale;
+
+            // Hot bright plasma spear core + outer glowing energy crystal shell
+            MakePart(holder, "Nucleo", PrimitiveType.Sphere, new Vector3(0.06f, 0f, 0f), new Vector3(0.46f, 0.18f, 0.18f), Quaternion.identity, coreMat);
+            MakePart(holder, "Capa",   PrimitiveType.Sphere, new Vector3(-0.02f, 0f, 0f), new Vector3(0.62f, 0.28f, 0.28f), Quaternion.identity, shellMat);
+
+            // Spinning diamond energy fins so it reads as crackling energy rather than a plain cylinder!
+            var spin = new GameObject("AletasEnergia").transform;
+            spin.SetParent(holder, false);
+            MakePart(spin, "Aleta1", PrimitiveType.Cube, Vector3.zero, new Vector3(0.14f, 0.44f, 0.06f), Quaternion.Euler(0f, 0f, 45f), shellMat);
+            MakePart(spin, "Aleta2", PrimitiveType.Cube, Vector3.zero, new Vector3(0.14f, 0.06f, 0.44f), Quaternion.Euler(45f, 0f, 0f), coreMat);
+            proj.spinPivot = spin;
+            proj.spinSpeed = 620f;
+
+            AddTrail(root.transform, trailMat, new Color(1.0f, 0.62f, 0.18f, 1f), new Color(0.95f, 0.10f, 0.18f, 0f), 0.22f * s, 0.16f);
+        }
+
+        static void BuildMachineLaserDart(GameObject root, ShootEmUpProjectile proj, float scale)
+        {
+            var rootR = root.GetComponent<Renderer>();
+            if (rootR) rootR.enabled = false;
+            root.transform.localScale = Vector3.one;
+            float s = Mathf.Clamp(scale / 0.34f, 0.90f, 1.50f);
+
+            var coreMat  = LoadGlowMat(ref matMachineCore,  "MachineLaserCore",  new Color(1.0f, 0.92f, 1.0f, 1f), 1.95f);
+            var ringMat  = LoadGlowMat(ref matMachineRing,  "MachineLaserRing",  new Color(1.0f, 0.14f, 0.58f, 1f), 1.65f);
+            var trailMat = LoadGlowMat(ref matMachineTrail, "MachineLaserTrail", Color.white, 1.45f);
+
+            var holder = new GameObject("LaserMaquinaVFX").transform;
+            holder.SetParent(root.transform, false);
+            proj.pulseRoot = holder;
+            proj.pulseBaseScale = Vector3.one * s;
+            holder.localScale = proj.pulseBaseScale;
+
+            // High-tech cyber-plasma lance head + hot needle + counter-spinning stabilizer rings!
+            MakePart(holder, "PuntaLaser", PrimitiveType.Cube,   new Vector3(0.26f, 0f, 0f),  new Vector3(0.24f, 0.20f, 0.20f), Quaternion.Euler(0f, 0f, 45f), coreMat);
+            MakePart(holder, "NucleoHaz",  PrimitiveType.Sphere, new Vector3(-0.04f, 0f, 0f), new Vector3(0.76f, 0.15f, 0.15f), Quaternion.identity, coreMat);
+            MakePart(holder, "AuraHaz",    PrimitiveType.Sphere, new Vector3(-0.08f, 0f, 0f), new Vector3(0.88f, 0.26f, 0.26f), Quaternion.identity, ringMat);
+
+            var spin = new GameObject("AnilloEstabilizador").transform;
+            spin.SetParent(holder, false);
+            MakePart(spin, "SegmentoA", PrimitiveType.Cube, new Vector3(-0.05f,  0.22f, 0f), new Vector3(0.08f, 0.14f, 0.08f), Quaternion.Euler(0f, 0f, 45f), ringMat);
+            MakePart(spin, "SegmentoB", PrimitiveType.Cube, new Vector3(-0.05f, -0.22f, 0f), new Vector3(0.08f, 0.14f, 0.08f), Quaternion.Euler(0f, 0f, 45f), ringMat);
+            MakePart(spin, "SegmentoC", PrimitiveType.Cube, new Vector3(-0.05f, 0f,  0.22f), new Vector3(0.08f, 0.08f, 0.14f), Quaternion.Euler(45f, 0f, 0f), coreMat);
+            MakePart(spin, "SegmentoD", PrimitiveType.Cube, new Vector3(-0.05f, 0f, -0.22f), new Vector3(0.08f, 0.08f, 0.14f), Quaternion.Euler(45f, 0f, 0f), coreMat);
+            proj.spinPivot = spin;
+            proj.spinSpeed = 760f;
+
+            AddTrail(root.transform, trailMat, new Color(1.0f, 0.26f, 0.72f, 1f), new Color(0.55f, 0.08f, 0.95f, 0f), 0.24f * s, 0.20f);
+        }
+
+        static void BuildReactorPlasmaOrb(GameObject root, ShootEmUpProjectile proj, float scale)
+        {
+            var rootR = root.GetComponent<Renderer>();
+            if (rootR) rootR.enabled = false;
+            root.transform.localScale = Vector3.one;
+            float s = Mathf.Clamp(scale / 0.40f, 0.95f, 1.55f);
+
+            var coreMat  = LoadGlowMat(ref matReactorCore,  "ReactorOrbCore",  new Color(0.88f, 0.98f, 1.0f, 1f), 2.0f);
+            var ringMat  = LoadGlowMat(ref matReactorRing,  "ReactorOrbRing",  new Color(0.72f, 0.22f, 1.0f, 1f), 1.65f);
+            var trailMat = LoadGlowMat(ref matReactorTrail, "ReactorOrbTrail", Color.white, 1.45f);
+
+            var holder = new GameObject("OrbeReactorVFX").transform;
+            holder.SetParent(root.transform, false);
+            proj.pulseRoot = holder;
+            proj.pulseBaseScale = Vector3.one * s;
+            holder.localScale = proj.pulseBaseScale;
+
+            MakePart(holder, "NucleoReactor", PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.34f, Quaternion.identity, coreMat);
+            MakePart(holder, "HaloReactor",   PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.48f, Quaternion.identity, ringMat);
+
+            var spinA = new GameObject("AnilloOrbitaA").transform;
+            spinA.SetParent(holder, false);
+            MakePart(spinA, "Punta1", PrimitiveType.Cube, new Vector3(0.30f, 0f, 0f),  new Vector3(0.16f, 0.10f, 0.10f), Quaternion.Euler(0f, 0f, 45f), coreMat);
+            MakePart(spinA, "Punta2", PrimitiveType.Cube, new Vector3(-0.30f, 0f, 0f), new Vector3(0.16f, 0.10f, 0.10f), Quaternion.Euler(0f, 0f, 45f), coreMat);
+            MakePart(spinA, "Punta3", PrimitiveType.Cube, new Vector3(0f, 0.30f, 0f),  new Vector3(0.10f, 0.16f, 0.10f), Quaternion.Euler(0f, 0f, 45f), ringMat);
+            MakePart(spinA, "Punta4", PrimitiveType.Cube, new Vector3(0f, -0.30f, 0f), new Vector3(0.10f, 0.16f, 0.10f), Quaternion.Euler(0f, 0f, 45f), ringMat);
+            proj.spinPivot = spinA;
+            proj.spinSpeed = 540f;
+
+            var spinB = new GameObject("AnilloOrbitaB").transform;
+            spinB.SetParent(holder, false);
+            spinB.localRotation = Quaternion.Euler(35f, 35f, 0f);
+            MakePart(spinB, "CristalX", PrimitiveType.Cube, Vector3.zero, new Vector3(0.62f, 0.08f, 0.08f), Quaternion.identity, ringMat);
+            MakePart(spinB, "CristalY", PrimitiveType.Cube, Vector3.zero, new Vector3(0.08f, 0.62f, 0.08f), Quaternion.identity, coreMat);
+            proj.spinPivotSecondary = spinB;
+
+            AddTrail(root.transform, trailMat, new Color(0.56f, 0.86f, 1.0f, 1f), new Color(0.64f, 0.12f, 0.95f, 0f), 0.34f * s, 0.24f);
+        }
+
+        static void BuildDragonInfernalFireball(GameObject root, ShootEmUpProjectile proj, float scale)
+        {
+            var rootR = root.GetComponent<Renderer>();
+            if (rootR) rootR.enabled = false;
+            root.transform.localScale = Vector3.one;
+            float s = Mathf.Clamp(scale / 0.44f, 0.95f, 1.60f);
+
+            var coreMat  = LoadGlowMat(ref matDragonCore,  "DragonFireCore",  new Color(1.0f, 0.97f, 0.68f, 1f), 2.15f);
+            var flameMat = LoadGlowMat(ref matDragonFlame, "DragonFireShell", new Color(1.0f, 0.32f, 0.05f, 1f), 1.80f);
+            var trailMat = LoadGlowMat(ref matDragonTrail, "DragonFireTrail", Color.white, 1.55f);
+
+            var holder = new GameObject("BolaFuegoDragonVFX").transform;
+            holder.SetParent(root.transform, false);
+            proj.pulseRoot = holder;
+            proj.pulseBaseScale = Vector3.one * s;
+            holder.localScale = proj.pulseBaseScale;
+
+            // Live fire shader aura billboard riding along the fireball!
+            var auraMat = GetDragonFireAuraMaterial();
+            if (auraMat)
+            {
+                var aura = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                aura.name = "AuraFuegoDragon";
+                var col = aura.GetComponent<Collider>();
+                if (col) Destroy(col);
+                aura.transform.SetParent(holder, false);
+                aura.transform.localPosition = new Vector3(-0.18f, 0f, -0.05f);
+                aura.transform.localScale = new Vector3(1.65f, 1.05f, 1f);
+                var ar = aura.GetComponent<Renderer>();
+                ar.sharedMaterial = auraMat;
+                ar.shadowCastingMode = ShadowCastingMode.Off;
+                ar.receiveShadows = false;
+            }
+
+            // Blazing molten core + sculpted teardrop fire mantle + roaring spinning ember shards!
+            MakePart(holder, "NucleoMagma", PrimitiveType.Sphere, new Vector3(0.08f, 0f, 0f),  new Vector3(0.46f, 0.38f, 0.38f), Quaternion.identity, coreMat);
+            MakePart(holder, "MantoFuego",  PrimitiveType.Sphere, new Vector3(-0.08f, 0f, 0f), new Vector3(0.74f, 0.50f, 0.48f), Quaternion.identity, flameMat);
+
+            var spinA = new GameObject("EspirasLlama").transform;
+            spinA.SetParent(holder, false);
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * 90f;
+                float rad = a * Mathf.Deg2Rad;
+                MakePart(spinA, "Llama" + i, PrimitiveType.Cube,
+                    new Vector3(-0.14f, Mathf.Cos(rad) * 0.24f, Mathf.Sin(rad) * 0.24f),
+                    new Vector3(0.44f, 0.14f, 0.14f),
+                    Quaternion.Euler(a, 0f, 22f),
+                    i % 2 == 0 ? flameMat : coreMat);
+            }
+            proj.spinPivot = spinA;
+            proj.spinSpeed = 680f;
+
+            var spinB = new GameObject("ChispasCorona").transform;
+            spinB.SetParent(holder, false);
+            MakePart(spinB, "Corona1", PrimitiveType.Cube, new Vector3(0.02f,  0.34f, 0f), new Vector3(0.14f, 0.14f, 0.14f), Quaternion.Euler(45f, 45f, 0f), coreMat);
+            MakePart(spinB, "Corona2", PrimitiveType.Cube, new Vector3(0.02f, -0.34f, 0f), new Vector3(0.14f, 0.14f, 0.14f), Quaternion.Euler(45f, 45f, 0f), coreMat);
+            proj.spinPivotSecondary = spinB;
+
+            AddTrail(root.transform, trailMat, new Color(1.0f, 0.86f, 0.24f, 1f), new Color(0.92f, 0.14f, 0.02f, 0f), 0.44f * s, 0.26f);
+        }
+
         public static ShootEmUpProjectile Spawn(Vector3 pos, Vector2 vel, int dmg, bool fromPlayer, bool freezeOnHit, float scale, Material mat, bool piercing = false, int styleId = 0)
         {
             var proj = CreateInternal(pos, vel, scale, mat, fromPlayer, piercing, styleId, visualOnly: false);
@@ -181,8 +366,9 @@ namespace Kingdoms.ShootEmUp
                 2 => mgr.accentGoldMat,
                 _ => mgr.enemyShotMat
             };
-            float scale = piercing ? 0.46f : (styleId == 3 ? 0.34f : 0.28f);
-            return CreateInternal(pos, vel, scale, mat, styleId != 3, piercing, styleId, visualOnly: true);
+            bool isPlayer = styleId <= 2;
+            float scale = styleId == 6 ? 0.48f : styleId == 5 ? 0.42f : styleId == 4 ? 0.34f : (piercing ? 0.46f : (styleId >= 3 ? 0.32f : 0.28f));
+            return CreateInternal(pos, vel, scale, mat, isPlayer, piercing, styleId, visualOnly: true);
         }
 
         static ShootEmUpProjectile CreateInternal(Vector3 pos, Vector2 vel, float scale, Material mat, bool fromPlayer, bool piercing, int styleId, bool visualOnly)
@@ -190,7 +376,7 @@ namespace Kingdoms.ShootEmUp
             var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = fromPlayer
                 ? (styleId == 1 ? "Flecha Valkiria" : (piercing ? "Daga cargada Animal" : "Daga Animal"))
-                : "Disparo enemigo";
+                : (styleId == 6 ? "Bola de fuego Dragon" : styleId == 5 ? "Orbe Reactor" : styleId == 4 ? "Laser Maquina" : "Disparo Plasma Enemigo");
             Destroy(go.GetComponent<Collider>());
             go.transform.position = new Vector3(pos.x, pos.y, 0f);
             float ang = Mathf.Atan2(vel.y, vel.x) * Mathf.Rad2Deg;
@@ -215,6 +401,26 @@ namespace Kingdoms.ShootEmUp
                 // Animal Ágil: compact spinning 3D steel dagger with shader energy aura!
                 proj.spinPivot = BuildAnimalCompactShaderDagger(go, styleId == 2 || piercing);
             }
+            else if (!fromPlayer && styleId == 6)
+            {
+                // Final Boss Dragon: blazing multi-layered infernal fireball with fire shader aura & spinning flame shards!
+                BuildDragonInfernalFireball(go, proj, scale);
+            }
+            else if (!fromPlayer && styleId == 5)
+            {
+                // Fortress Core Reactor: counter-rotating neon plasma orb!
+                BuildReactorPlasmaOrb(go, proj, scale);
+            }
+            else if (!fromPlayer && styleId == 4)
+            {
+                // EnemyMachine / Fortress Turrets: cyber-laser dart with spinning orbital stabilizer ring!
+                BuildMachineLaserDart(go, proj, scale);
+            }
+            else if (!fromPlayer)
+            {
+                // Standard enemies & aerial toads: crackling crimson-orange plasma energy bolt!
+                BuildEnemyPlasmaBolt(go, proj, scale);
+            }
             else
             {
                 float stretch = piercing ? 2.6f : 1.55f;
@@ -233,7 +439,19 @@ namespace Kingdoms.ShootEmUp
         void Update()
         {
             if (spinPivot)
-                spinPivot.Rotate(0f, 0f, 880f * spinDir * Time.deltaTime, Space.Self);
+            {
+                if (!fromPlayer && (styleId == 4 || styleId == 6))
+                    spinPivot.Rotate(spinSpeed * spinDir * Time.deltaTime, 0f, 0f, Space.Self);
+                else
+                    spinPivot.Rotate(0f, 0f, spinSpeed * spinDir * Time.deltaTime, Space.Self);
+            }
+            if (spinPivotSecondary)
+                spinPivotSecondary.Rotate(420f * Time.deltaTime, -520f * spinDir * Time.deltaTime, 280f * Time.deltaTime, Space.Self);
+            if (pulseRoot)
+            {
+                float pulse = 1f + Mathf.Sin(Time.time * (styleId == 6 ? 26f : 18f)) * (styleId == 6 ? 0.14f : 0.08f);
+                pulseRoot.localScale = pulseBaseScale * pulse;
+            }
 
             if (visualOnly) return;
 
@@ -252,6 +470,7 @@ namespace Kingdoms.ShootEmUp
             {
                 if (!hit.collider.GetComponentInParent<ShootEmUpHero>() && !hit.collider.GetComponentInParent<ShootEmUpEnemy>())
                 {
+                    if (!fromPlayer) ShootEmUpMiniExplosion.Spawn(hit.point, 0.42f, 0.22f);
                     Destroy(gameObject);
                     return;
                 }
@@ -268,6 +487,7 @@ namespace Kingdoms.ShootEmUp
                     float r = (e.kind == EnemyKind.DragonBoss ? 3.45f : e.kind == EnemyKind.FortressCore ? 2.35f : 1.05f) + hitRadius;
                     if (Vector3.Distance(transform.position, e.Center) <= r)
                     {
+                        BattleSoundManager.Play(BattleSfx.ArrowImpact, 0.65f, 0.08f, 0.05f);
                         e.TakeDamage(damage, freezeOnHit);
                         if (piercing)
                         {
@@ -291,6 +511,7 @@ namespace Kingdoms.ShootEmUp
                     if (Vector3.Distance(transform.position, bodyCenter) <= bodyRadius + hitRadius)
                     {
                         h.TakeDamage(damage, transform.position);
+                        ShootEmUpMiniExplosion.Spawn(transform.position, 0.48f, 0.24f);
                         Destroy(gameObject);
                         return;
                     }

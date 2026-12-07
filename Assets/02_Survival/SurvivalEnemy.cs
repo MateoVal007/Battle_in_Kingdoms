@@ -99,6 +99,22 @@ namespace Kingdoms.Survival
                     if(NavMesh.SamplePosition(goal,out var hit,2,NavMesh.AllAreas))agent.SetDestination(hit.position);
                 }
             }
+            ClampInsideArenaBounds();
+        }
+        void ClampInsideArenaBounds()
+        {
+            Vector3 p=transform.position;
+            float maxX=Giant?27.25f:27.90f;
+            float cx=Mathf.Clamp(p.x,-maxX,maxX);
+            float cz=Mathf.Clamp(p.z,-53.35f,18.00f);
+            bool inStairSlot=Mathf.Abs(cx-(-18f))<1.95f||Mathf.Abs(cx-18f)<1.95f;
+            if(cz>11.45f&&p.y<3.35f&&!inStairSlot)cz=11.45f;
+            if(Mathf.Abs(cx-p.x)>0.002f||Mathf.Abs(cz-p.z)>0.002f)
+            {
+                Vector3 clamped=new Vector3(cx,p.y,cz);
+                transform.position=clamped;
+                if(agent&&agent.enabled&&agent.isOnNavMesh)agent.Warp(clamped);
+            }
         }
         void SteerBomber(Vector3 offset)
         {
@@ -127,17 +143,22 @@ namespace Kingdoms.Survival
             }
             else if(kind==FoeKind.Dagger)
             {
+                BattleSoundManager.Play(BattleSfx.DaggerThrow,0.85f);
                 var origin=transform.position+Vector3.up*1.15f+heading*.7f;
                 SurvivalProjectile.Create(arena,origin,(strikePoint+Vector3.up-origin).normalized*12,-1,ProjectileDamage,false,true);
             }
-            else foreach(var hero in arena.heroes)
+            else
             {
-                if(!hero||hero.Down)continue;
-                var delta=hero.transform.position-(Giant?strikePoint:transform.position);
-                if(Mathf.Abs(delta.y)>(Giant?2.4f:1.7f))continue;
-                delta.y=0;
-                if(delta.magnitude<(Giant?3.9f:2.4f)&&arena.ClearLine(transform.position+Vector3.up,hero.transform.position+Vector3.up))
-                    if(Giant||Vector3.Dot(delta.normalized,heading)>0)hero.Damage(ContactDamage,transform.position,!Giant);
+                BattleSoundManager.Play(Giant?BattleSfx.WhipAttack:BattleSfx.Enemy1Attack,Giant?0.95f:0.8f);
+                foreach(var hero in arena.heroes)
+                {
+                    if(!hero||hero.Down)continue;
+                    var delta=hero.transform.position-(Giant?strikePoint:transform.position);
+                    if(Mathf.Abs(delta.y)>(Giant?2.4f:1.7f))continue;
+                    delta.y=0;
+                    if(delta.magnitude<(Giant?3.9f:2.4f)&&arena.ClearLine(transform.position+Vector3.up,hero.transform.position+Vector3.up))
+                        if(Giant||Vector3.Dot(delta.normalized,heading)>0)hero.Damage(ContactDamage,transform.position,!Giant);
+                }
             }
         }
         public void Hit(int amount,bool frozen,Vector3 origin,bool projectile)
@@ -145,7 +166,7 @@ namespace Kingdoms.Survival
             if(health<=0)return;
             var from=Vector3.ProjectOnPlane(origin-transform.position,Vector3.up).normalized;
             if(projectile&&shieldHealth>0&&Vector3.Dot(from,heading)>.1f)
-            {shieldHealth=Mathf.Max(0,shieldHealth-amount);if(shieldHealth==0)arena.notice="Escudo del lanzadagas destruido";return;}
+            {BattleSoundManager.Play(BattleSfx.ShieldImpact,0.85f);shieldHealth=Mathf.Max(0,shieldHealth-amount);if(shieldHealth==0)arena.notice="Escudo del lanzadagas destruido";return;}
             int prevHealth=health;
             health=Mathf.Max(0,health-amount);
             // Giant super-armor: NEVER interrupts an active attack and ignores normal hit-stun!
@@ -168,6 +189,7 @@ namespace Kingdoms.Survival
             }
             if(health==0)
             {
+                BattleSoundManager.Play(BattleSfx.DeadEnemy,0.85f);
                 preparing=false;if(agent&&agent.enabled&&agent.isOnNavMesh)agent.isStopped=true;
                 vanishAt=Time.time+1.4f;arena.EnemyDefeated(this);
             }

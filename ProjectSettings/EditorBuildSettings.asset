@@ -20,5 +20,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/00_Scenes/ShootEmUp_03.unity
     guid: e327eca4286f14f428400939977150c8
+  - enabled: 1
+    path: Assets/00_Scenes/Plataformas3D_Prueba.unity
+    guid: 4c28eed90638ddc4591c62d015213f99
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

@@ -137,6 +137,7 @@ public class VillageEnemyBolt : MonoBehaviour
             bombFuse -= Time.deltaTime;
             if (before > 0 && bombFuse <= 0)
             {
+                BattleSoundManager.Play(BattleSfx.ExplosionBomb, 0.90f);
                 velocity = Vector3.zero;
                 var heroes = VillageHero.Active;
                 for (int i = 0; i < heroes.Count; i++)
@@ -165,7 +166,9 @@ public class VillageEnemyBolt : MonoBehaviour
                 var source = hero.transform.position - velocity.normalized * 3;
                 hero.TryDamage(dagger && owner ? owner.damage : 12, true, source.x, source.y, out bool blocked);
                 if (blocked) { DeflectOffShield(hero); return; }
+                if (arrow) BattleSoundManager.Play(BattleSfx.ArrowImpact, 0.82f);
             }
+            else if (arrow) BattleSoundManager.Play(BattleSfx.ArrowImpact, 0.45f);
             Destroy(gameObject);
             return;
         }

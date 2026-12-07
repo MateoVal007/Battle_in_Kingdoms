@@ -61,37 +61,49 @@ public class VillageOnline : MonoBehaviour, INetworkRunnerCallbacks
         }
         else if (BattleMatchConfig.LaunchedFromMenu && BattleMatchConfig.IsOnline)
         {
-            room = string.IsNullOrWhiteSpace(BattleMatchConfig.RoomCode) ? room : BattleMatchConfig.RoomCode;
+            room = string.IsNullOrWhiteSpace(BattleMatchConfig.RoomCode) ? room : BattleMatchConfig.RoomCode.Trim().ToUpperInvariant();
             if (BattleMatchConfig.IsHost)
-                await Connect(true);
+                _ = ConnectHostWithRetry();
             else
-                await ConnectClientWithRetry();
+                _ = ConnectClientWithRetry();
+        }
+    }
+
+    async Task ConnectHostWithRetry()
+    {
+        for (int attempt = 1; attempt <= 6; attempt++)
+        {
+            if (!this || Connected) return;
+            if (await Connect(true) || !this) return;
+            status = $"Reintentando crear sala {room} ({attempt}/6)...";
+            await Task.Delay(650);
         }
     }
 
     async Task ConnectClientWithRetry()
     {
-        status = "Esperando al anfitrión en Nivel 1...";
-        await Task.Delay(850);
-        for (int attempt = 1; attempt <= 6; attempt++)
+        status = "Conectando con anfitrión en Nivel 1...";
+        await Task.Delay(250);
+        for (int attempt = 1; attempt <= 30; attempt++)
         {
             if (!this || Connected) return;
             bool ok = await Connect(false);
             if (ok || !this) return;
-            status = $"Reconectando con anfitrión ({attempt}/6)...";
-            await Task.Delay(1350);
+            status = $"Buscando sala {room} ({attempt}/30)...";
+            await Task.Delay(700);
         }
         if (this && !Connected)
-            status = "No se encontró la sala. Pulsa Esc para volver al menú principal.";
+            status = $"No se encontró la sala {room}. Pulsa Esc para volver al menú.";
     }
 
     void Update()
     {
         var k = Keyboard.current; if (k == null || !Connected) return;
-        if (BattlePauseMenu.IsPaused) return;
+        if (BattlePauseMenu.IsPaused || VillageIntroDialogue.IsActive) return;
+        var m = Mouse.current;
         bool shielding = IsHost && k.lKey.isPressed;
         jumpPending |= k.spaceKey.wasPressedThisFrame || (!shielding && (k.wKey.wasPressedThisFrame || k.upArrowKey.wasPressedThisFrame));
-        attackPending |= k.fKey.wasPressedThisFrame || k.kKey.wasPressedThisFrame;
+        attackPending |= k.fKey.wasPressedThisFrame || k.kKey.wasPressedThisFrame || (m != null && m.leftButton.wasPressedThisFrame);
         previousPending |= k.qKey.wasPressedThisFrame; nextPending |= k.eKey.wasPressedThisFrame; usePending |= k.rKey.wasPressedThisFrame; lifePending |= k.tKey.wasPressedThisFrame;
         if (PlayerCount == 2 && Application.isFocused && k.gKey.wasPressedThisFrame) liftPress++;
         if (IsHost && k.rKey.wasPressedThisFrame && world) world.Game.RestartPair();
@@ -100,7 +112,7 @@ public class VillageOnline : MonoBehaviour, INetworkRunnerCallbacks
     public async Task<bool> Connect(bool host)
     {
         if (busy || Connected) return Connected;
-        room = (room ?? "").Trim();
+        room = (room ?? "").Trim().ToUpperInvariant();
         if (room.Length < 3) { status = "Código de sala inválido"; return false; }
         busy = true; status = host ? "Creando sala online..." : "Conectando a la sala...";
         bool ok = false;
@@ -119,7 +131,8 @@ public class VillageOnline : MonoBehaviour, INetworkRunnerCallbacks
                 SceneManager = sceneManager,
                 CustomPhotonAppSettings = settings,
                 EnableClientSessionCreation = false,
-                IsVisible = false
+                IsVisible = false,
+                IsOpen = true
             });
             ok = result.Ok;
             status = result.Ok
@@ -137,22 +150,25 @@ public class VillageOnline : MonoBehaviour, INetworkRunnerCallbacks
     void OnGUI()
     {
         if (BattlePauseMenu.IsPaused) return;
+        if (VillageIntroDialogue.IsActive && Connected && PlayerCount == 2) return;
+        BattleUIStyles.LockSkinLabels();
         var old = GUI.matrix; GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / 1280f, Screen.height / 720f, 1));
+        string roomLabel = BattleMatchConfig.IsPublicRoom ? "Sala Pública" : "Sala " + room;
         if (!Connected)
         {
             // Compact forged status pill cleanly below Zone Crest (legacy room menu removed!)
             GUI.Box(new Rect(390, 94, 500, 34), "", VillageFantasyHUD.SubPlateStyle);
-            GUI.Label(new Rect(400, 100, 480, 22), "Online · Sala " + room + " · " + status, VillageFantasyHUD.SmallMutedStyle);
+            GUI.Label(new Rect(400, 100, 480, 22), "Online · " + roomLabel + " · " + status, VillageFantasyHUD.SmallMutedStyle);
         }
         else if (PlayerCount < 2)
         {
             GUI.Box(new Rect(370, 94, 540, 34), "", VillageFantasyHUD.SubPlateStyle);
-            GUI.Label(new Rect(380, 100, 520, 22), "Online · " + room + " · 1/2 · Esperando al compañero (Esc: Pausa)", VillageFantasyHUD.SmallMutedStyle);
+            GUI.Label(new Rect(380, 100, 520, 22), "Online · " + roomLabel + " · 1/2 · Esperando al compañero (Esc: Pausa)", VillageFantasyHUD.SmallMutedStyle);
         }
         else
         {
             GUI.Box(new Rect(468, 94, 344, 24), "", VillageFantasyHUD.SubPlateStyle);
-            GUI.Label(new Rect(476, 97, 328, 18), "Sala " + room + " · 2/2 conectados · Esc: Pausa", VillageFantasyHUD.SmallMutedStyle);
+            GUI.Label(new Rect(476, 97, 328, 18), roomLabel + " · 2/2 conectados · Esc: Pausa", VillageFantasyHUD.SmallMutedStyle);
         }
         GUI.matrix = old;
     }
@@ -160,14 +176,20 @@ public class VillageOnline : MonoBehaviour, INetworkRunnerCallbacks
     public void OnInput(NetworkRunner r, NetworkInput input)
     {
         var data = new VillageInput(); var k = Keyboard.current;
-        if (k != null && Application.isFocused && !BattlePauseMenu.IsPaused)
+        if (VillageIntroDialogue.IsActive)
+        {
+            data.Buttons.Set(10, VillageIntroDialogue.LocalSkipVoted);
+        }
+        else if (k != null && Application.isFocused && !BattlePauseMenu.IsPaused)
         {
             data.Move = (k.dKey.isPressed || k.rightArrowKey.isPressed ? 1 : 0) - (k.aKey.isPressed || k.leftArrowKey.isPressed ? 1 : 0);
             bool shielding = IsHost && k.lKey.isPressed;
             data.LiftY = (k.wKey.isPressed || k.upArrowKey.isPressed ? 1 : 0) - (k.sKey.isPressed || k.downArrowKey.isPressed ? 1 : 0);
             data.LiftPress = liftPress;
+            var m = Mouse.current;
+            bool mouseAttack = m != null && m.leftButton.isPressed;
             data.Buttons.Set(0, jumpPending || k.spaceKey.isPressed || (!shielding && (k.wKey.isPressed || k.upArrowKey.isPressed)));
-            data.Buttons.Set(1, attackPending || k.fKey.isPressed || k.kKey.isPressed); data.Buttons.Set(2, shielding);
+            data.Buttons.Set(1, attackPending || k.fKey.isPressed || k.kKey.isPressed || mouseAttack); data.Buttons.Set(2, shielding);
             data.Buttons.Set(3, k.sKey.isPressed || k.downArrowKey.isPressed); data.Buttons.Set(4, k.wKey.isPressed || k.upArrowKey.isPressed);
             data.Buttons.Set(5, previousPending || k.qKey.isPressed); data.Buttons.Set(6, nextPending || k.eKey.isPressed); data.Buttons.Set(7, usePending || k.rKey.isPressed); data.Buttons.Set(8, lifePending || k.tKey.isPressed);
             data.Buttons.Set(9, k.leftShiftKey.isPressed || k.rightShiftKey.isPressed);
@@ -178,7 +200,12 @@ public class VillageOnline : MonoBehaviour, INetworkRunnerCallbacks
     }
 
     public void OnPlayerJoined(NetworkRunner r, PlayerRef p) { status = "Conectados: " + r.ActivePlayers.Count() + "/2"; }
-    public void OnPlayerLeft(NetworkRunner r, PlayerRef p) { status = "El compañero salió · esperando jugador"; if (IsHost && world) world.Game.Lift.Cancel(); }
+    public void OnPlayerLeft(NetworkRunner r, PlayerRef p)
+    {
+        if (IsHost && r && r.SessionInfo.IsValid) r.SessionInfo.IsOpen = true;
+        status = $"Compañero salió · esperando en sala {room} (1/2)";
+        if (IsHost && world) world.Game.Lift.Cancel();
+    }
     public void OnShutdown(NetworkRunner r, ShutdownReason reason) { status = "Conexión cerrada: " + reason; busy = false; }
     public void OnConnectedToServer(NetworkRunner r) { }
     public void OnDisconnectedFromServer(NetworkRunner r, NetDisconnectReason reason) { status = "Desconectado: " + reason; }

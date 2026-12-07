@@ -70,6 +70,11 @@ namespace Kingdoms.Survival
                 arena.commands[1-hostSlot]=clientCmd;
                 arena.Tick(Runner.DeltaTime);
             }
+            else if(arena.phase==ArenaPhase.Victory)
+            {
+                // Keep ticking Victory countdown even if the partner already disconnected/transitioned!
+                arena.Tick(Runner.DeltaTime);
+            }
             for(int i=0;i<2;i++)
             {
                 var h=arena.heroes[i];Heroes.Set(i,new ArenaHeroState{Position=h.transform.position,Heading=h.heading,Health=h.health,Armor=h.armor,Stars=h.stars,Lives=h.lives,Attack=h.attackSerial,Spell=h.selectedSpell,Fire=h.fire,Ice=h.ice,Protection=h.protection,Recovery=Mathf.Max(0,h.immuneUntil-Time.time),AttackAge=h.attackAge,Speed=h.moveSpeed,Equipped=h.equipped,Guarding=h.guarding,Protected=h.protectedByMagic,Airborne=h.airborne});
@@ -88,7 +93,7 @@ namespace Kingdoms.Survival
             arena.activeHero=1-Mathf.Clamp(HostHeroSlot,0,1);
             arena.phase=(ArenaPhase)Phase;arena.wave=Wave;arena.pending=Pending;arena.countdown=Countdown;arena.notice=Notice.ToString();
             if(arena.exitGate)arena.exitGate.gameObject.SetActive(arena.phase!=ArenaPhase.Victory);
-            if(arena.phase==ArenaPhase.Victory&&arena.countdown<=0.25f&&!clientAdvanceTriggered&&!SurvivalNetworkProbe.Instance)
+            if(arena.phase==ArenaPhase.Victory&&arena.countdown<=0.08f&&!clientAdvanceTriggered&&!SurvivalNetworkProbe.Instance)
             {
                 clientAdvanceTriggered=true;
                 string roomCode=SurvivalSession.Instance?SurvivalSession.Instance.room:BattleMatchConfig.RoomCode;

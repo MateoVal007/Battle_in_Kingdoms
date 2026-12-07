@@ -37,6 +37,11 @@ public class VillageNetworkWorld : NetworkBehaviour
     [Networked] public NetworkString<_256> Notice {get;set;}
     [Networked] public int TestPhase {get;set;}
     [Networked] public int TestFlags {get;set;}
+    [Networked] public NetworkBool IntroDismissed {get;set;}
+    [Networked] public NetworkBool IntroWarriorSkip {get;set;}
+    [Networked] public NetworkBool IntroMageSkip {get;set;}
+    [Networked] public int ResetSerial {get;set;}
+    int appliedResetSerial;
     public VillageGame Game {get;private set;}
     VillageEnemy[] enemies;VillageChest[] chests;VillageZone[] zones;VillageStar[] stars;
     readonly int[] lastLiftPress = new int[2];
@@ -85,18 +90,28 @@ public class VillageNetworkWorld : NetworkBehaviour
         {
             var warriorInput = ReadInput(WarriorPlayer, 0, out var warriorPressed);
             var mageInput = ReadInput(MagePlayer, 1, out var magePressed);
-            Game.Lift.Tick(Runner.DeltaTime, NewLiftPress(warriorInput.LiftPress, 0), NewLiftPress(mageInput.LiftPress, 1),
-                new Vector2(mageInput.Move, mageInput.LiftY));
-            Step(Game.warrior, warriorInput, warriorPressed);
-            Step(Game.mage, mageInput, magePressed);
-            if(VillageOnline.Instance.Smoke)TestStep();
+            if (!IntroDismissed && !VillageOnline.Instance.Smoke && VillageIntroDialogue.IsActive)
+            {
+                if (warriorInput.Buttons.IsSet(10) || VillageIntroDialogue.LocalSkipVoted) IntroWarriorSkip = true;
+                if (mageInput.Buttons.IsSet(10)) IntroMageSkip = true;
+                if (IntroWarriorSkip && IntroMageSkip) IntroDismissed = true;
+            }
+            else
+            {
+                IntroDismissed = true;
+                Game.Lift.Tick(Runner.DeltaTime, NewLiftPress(warriorInput.LiftPress, 0), NewLiftPress(mageInput.LiftPress, 1),
+                    new Vector2(mageInput.Move, mageInput.LiftY));
+                Step(Game.warrior, warriorInput, warriorPressed);
+                Step(Game.mage, mageInput, magePressed);
+                if(VillageOnline.Instance.Smoke)TestStep();
+            }
         }
         LiftRequester = Game.Lift.Requester;
         LiftRequestLeft = Game.Lift.RequestLeft;
         LiftCarryLeft = Game.Lift.CarryLeft;
         foreach(var star in stars)StarMasks.Set(star.id,star.mask);
         Heroes.Set(0,Capture(Game.warrior));Heroes.Set(1,Capture(Game.mage));
-        GateOpen=Game.gateOpen;Charge=Game.runeCharge;Completed=Game.completed;Checkpoint=Game.checkpoint;Notice=Game.notice;
+        GateOpen=Game.gateOpen;Charge=Game.runeCharge;Completed=Game.completed;Checkpoint=Game.checkpoint;Notice=Game.notice;ResetSerial=Game.ResetCount;
         int index=0;
         foreach(var e in enemies)Entities.Set(index++,new VillageEntityState{Active=e&&e.gameObject.activeSelf,Position=e?e.transform.position:Vector3.zero,Health=e?e.health:0,ShieldHealth=e?e.shieldHealth:0,Facing=e?e.Facing:0,Action=e?e.AttackVisual:0,Frozen=e?e.FrozenRemaining:0});
         foreach(var c in chests)Entities.Set(index++,new VillageEntityState{Opened=c.opened,Loot=c.LootActive});
@@ -173,12 +188,21 @@ public class VillageNetworkWorld : NetworkBehaviour
     public override void Render()
     {
         if(!Game)return;
+        VillageIntroDialogue.SyncOnlineState(IntroDismissed, IntroWarriorSkip, IntroMageSkip);
         if(!HasStateAuthority)
         {
+            if (appliedResetSerial != ResetSerial)
+            {
+                appliedResetSerial = ResetSerial;
+                var gateSwitch = Game.liftSeal ? Game.liftSeal.GetComponent<VillageGateSwitch>() : null;
+                if (gateSwitch) gateSwitch.ResetSwitch();
+                if (Game.FinalFortress) Game.FinalFortress.ResetFortress();
+                foreach (var e in enemies) if (e) e.RestoreVisualOnRemoteRevive();
+            }
             foreach(var star in stars)star.ApplyMask(StarMasks[star.id]);
             Game.warrior.ApplyRemote(Heroes[0]);Game.mage.ApplyRemote(Heroes[1]);
             Game.Lift.ApplyRemote(LiftRequester, LiftRequestLeft, LiftCarryLeft);
-            Game.gateOpen=GateOpen;Game.gate.gameObject.SetActive(!GateOpen);Game.runeCharge=Charge;Game.completed=Completed;Game.checkpoint=Checkpoint;Game.notice=Notice.ToString();
+            Game.gateOpen=GateOpen;if(Game.gate && (!Game.liftSeal || !Game.liftSeal.GetComponent<VillageGateSwitch>()))Game.gate.gameObject.SetActive(!GateOpen);Game.runeCharge=Charge;Game.completed=Completed;Game.checkpoint=Checkpoint;Game.notice=Notice.ToString();
             int index=0;
             float smoothT = 1f - Mathf.Exp(-24f * Time.deltaTime);
             foreach(var e in enemies)
@@ -186,7 +210,9 @@ public class VillageNetworkWorld : NetworkBehaviour
                 var s=Entities[index++];
                 if(!e) continue;
                 bool wasActive = e.gameObject.activeSelf;
+                bool revivedRemote = (!wasActive && s.Active) || (e.health <= 0 && s.Health > 0);
                 if(wasActive != s.Active) e.gameObject.SetActive(s.Active);
+                if(revivedRemote) e.RestoreVisualOnRemoteRevive();
                 if(!wasActive || Vector3.Distance(e.transform.position, s.Position) > 3.5f)
                     e.transform.position = s.Position;
                 else

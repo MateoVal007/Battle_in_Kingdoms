@@ -5,7 +5,7 @@ public sealed class VillageEnemyVisual : MonoBehaviour
     public Animator animator;
     public const float FallDuration = 1.3f;
     int previousHealth;
-    float previousAttack, holdUntil;
+    float previousAttack, holdUntil, nextHitAnimAt, hitFlashUntil;
     Vector3 previousPosition;
     string state;
     bool initialized;
@@ -30,6 +30,13 @@ public sealed class VillageEnemyVisual : MonoBehaviour
             if (cachedRenderers != null) foreach (var r in cachedRenderers) if (r) r.SetPropertyBlock(armorBlock);
             armorFlashed = true;
         }
+        else if (enemy.health > 0 && Time.time < hitFlashUntil)
+        {
+            armorBlock.SetColor("_BaseColor", new Color(1.28f, 0.72f, 0.65f, 1f));
+            armorBlock.SetColor("_EmissionColor", new Color(0.35f, 0.08f, 0.06f, 1f));
+            if (cachedRenderers != null) foreach (var r in cachedRenderers) if (r) r.SetPropertyBlock(armorBlock);
+            armorFlashed = true;
+        }
         else if (armorFlashed)
         {
             if (cachedRenderers != null) foreach (var r in cachedRenderers) if (r) r.SetPropertyBlock(null);
@@ -48,8 +55,13 @@ public sealed class VillageEnemyVisual : MonoBehaviour
         transform.localRotation = Quaternion.Euler(0, enemy.Facing > 0 ? 110 : -110, 0);
         if (enemy.health < previousHealth)
         {
-            Play("Hit", true);
-            holdUntil = Time.time + .46f;
+            hitFlashUntil = Time.time + 0.13f;
+            if (Time.time >= nextHitAnimAt)
+            {
+                Play("Hit", true);
+                holdUntil = Time.time + .42f;
+                nextHitAnimAt = Time.time + 2.6f;
+            }
         }
         else if (enemy.AttackVisual > 0 && previousAttack <= 0)
         {
@@ -72,5 +84,5 @@ public sealed class VillageEnemyVisual : MonoBehaviour
         state = next;
     }
 
-    void OnEnable() { initialized = false; state = null; holdUntil = previousAttack = 0; }
+    void OnEnable() { initialized = false; state = null; holdUntil = previousAttack = nextHitAnimAt = hitFlashUntil = 0; }
 }

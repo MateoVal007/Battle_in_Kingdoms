@@ -6,46 +6,180 @@ namespace Kingdoms.Survival
     public sealed class SurvivalHUD : MonoBehaviour
     {
         public SurvivalArena arena;
-        void Bar(Rect rect,float fraction,Color color)
-        {GUI.color=new Color(.08f,.11f,.15f,.94f);GUI.DrawTexture(rect,Texture2D.whiteTexture);GUI.color=color;GUI.DrawTexture(new Rect(rect.x+2,rect.y+2,(rect.width-4)*Mathf.Clamp01(fraction),rect.height-4),Texture2D.whiteTexture);GUI.color=Color.white;}
-        void HeroPanel(SurvivalHero hero,float x,string title)
-        {
-            GUI.Box(new Rect(x,14,310,108),"");
-            GUI.Label(new Rect(x+12,20,290,24),title+(hero.Down?" · DERRIBADO":" · Salud: "+hero.health+" HP")+(arena.activeHero==hero.id?"  ◄":""));
-            Bar(new Rect(x+12,48,284,11),hero.health/100f,hero.IsMage?new Color(.65f,.4f,1):new Color(.2f,.65f,1));
-            GUI.Label(new Rect(x+12,63,290,23),"★ "+hero.stars+" /100   ·   Vidas: "+hero.lives+(hero.IsMage?"":"   ·   Armadura: "+hero.armor));
-            if(hero.Down)GUI.Label(new Rect(x+12,88,290,23),arena.phase==ArenaPhase.Defeat?"Derrota · reinicio automático":hero.lives>0?"T: revivir aquí · 1 vida · 100 HP":"Sin vidas disponibles");
-            else if(hero.IsMage)GUI.Label(new Rect(x+12,88,290,23),"F: normal · R: "+VillageHero.ItemNames[hero.selectedSpell]+" ["+(hero.selectedSpell==0?hero.fire:hero.selectedSpell==1?hero.ice:Mathf.CeilToInt(hero.protection))+"]"+(hero.protectedByMagic?" ACTIVA":""));
-            else GUI.Label(new Rect(x+12,88,290,23),hero.equipped?"Espada y escudo · G/L cubrir":"Sin equipo · busca armadura por el mapa");
-        }
+        readonly float[] bossLagHp = { -1f, -1f };
+        float lastBossLagTime;
+
         void OnGUI()
         {
-            if(!arena||arena.heroes.Length!=2)return;
+            if (!arena || arena.heroes == null || arena.heroes.Length != 2) return;
             arena.input?.GuiEvent(Event.current);
-            var previous=GUI.matrix;GUI.matrix=Matrix4x4.Scale(new Vector3(Screen.width/1280f,Screen.height/720f,1));
-            GUI.skin.label.fontSize=15;GUI.skin.button.fontSize=14;
-            HeroPanel(arena.heroes[0],16,"GUERRERO");HeroPanel(arena.heroes[1],954,"MAGO");
-            string phase=arena.phase==ArenaPhase.Preparation?"PREPARACIÓN":arena.phase==ArenaPhase.Rest?"DESCANSO":arena.phase==ArenaPhase.Wave?"HORDA "+arena.wave+" / 5":arena.phase==ArenaPhase.Victory?"VICTORIA":"DERROTA DEL EQUIPO";
-            GUI.Box(new Rect(442,16,396,75),phase);
-            GUI.Label(new Rect(458,48,365,28),arena.phase==ArenaPhase.Rest||arena.phase==ArenaPhase.Preparation?Mathf.CeilToInt(arena.countdown)+" s · curas +"+arena.HealthRestore+" HP":arena.phase==ArenaPhase.Wave?arena.LivingEnemies+" activos · "+arena.pending+" por aparecer":arena.phase==ArenaPhase.Defeat?"Reiniciando supervivencia en "+Mathf.CeilToInt(arena.countdown)+" s":arena.phase==ArenaPhase.Victory?"Pasando al Nivel 3 en "+Mathf.CeilToInt(Mathf.Max(0.1f,arena.countdown))+" s...":"Defensa de la plaza");
-            var boss=arena.enemies.Find(e=>e&&e.Giant&&e.health>0);
-            if(boss){GUI.Label(new Rect(452,102,385,22),"GIGANTE DE LA MAZA");Bar(new Rect(452,126,376,12),boss.health/(float)boss.maxHealth,new Color(.8f,.22f,.13f));}
-            if(arena.phase==ArenaPhase.Victory)
+            if (BattlePauseMenu.IsPaused || SurvivalIntroDialogue.IsActive) return;
+
+            BattleUIStyles.LockSkinLabels();
+            var previous = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / 1280f, Screen.height / 720f, 1f));
+
+            var warrior = arena.heroes[0];
+            var mage = arena.heroes[1];
+            VillageFantasyHUD.TickExternalLag(warrior ? warrior.health : 0, mage ? mage.health : 0);
+
+            var session = SurvivalSession.Instance;
+            bool isOnline = arena.OnlineModeLocked || (session && (session.Connected || session.onlineRequested));
+            bool showWarrior = !isOnline || arena.activeHero == 0;
+            bool showMage = !isOnline || arena.activeHero == 1;
+
+            // 1. Forged Dark-Fantasy Hero Plates (In Online Co-op each player sees ONLY their own hero UI!)
+            if (warrior && showWarrior)
             {
-                GUI.Box(new Rect(400,260,480,120),"¡VICTORIA · JEFE GIGANTE DERROTADO!");
-                GUI.Label(new Rect(430,305,420,28),$"Plaza defendida · Cargando Nivel 3 en {Mathf.CeilToInt(Mathf.Max(0.1f,arena.countdown))} s...");
+                VillageFantasyHUD.DrawCustomHeroPlate(
+                    new Rect(14f, 14f, 344f, 114f), "GUERRERO", isMage: false,
+                    warrior.health, warrior.armor, warrior.equipped,
+                    0, 0f, false, warrior.stars, warrior.lives,
+                    warrior.Down, Mathf.Max(0f, warrior.immuneUntil - Time.time),
+                    arena.activeHero == 0, lagSlot: 0, crestOnRight: false);
             }
-            GUI.Box(new Rect(210,615,860,34),arena.notice);
-            GUI.Box(new Rect(16,661,1248,43),"Clic: destino · WASD: mover · Espacio: salto · F/derecho: atacar · R: magia · Q/E: libro · G/L: escudo · T: revivir · Tab: cambiar · Esc: Pausa");
-            var session=SurvivalSession.Instance;
-            if(session&&(session.Connected||session.onlineRequested))
+
+            if (mage && showMage)
             {
-                string onlineText=session.Connected
-                    ? $"Online · Sala {session.room} · {session.PlayerCount}/2 · {session.status}"
-                    : $"Online · {session.status}";
-                GUI.Box(new Rect(420,96,440,26),onlineText);
+                float selCharge = mage.selectedSpell == 0 ? mage.fire : mage.selectedSpell == 1 ? mage.ice : mage.protection;
+                VillageFantasyHUD.DrawCustomHeroPlate(
+                    new Rect(922f, 14f, 344f, 114f), "MAGO", isMage: true,
+                    mage.health, 0, false,
+                    mage.selectedSpell, selCharge, mage.protectedByMagic, mage.stars, mage.lives,
+                    mage.Down, Mathf.Max(0f, mage.immuneUntil - Time.time),
+                    arena.activeHero == 1, lagSlot: 1, crestOnRight: true);
+
+                // 2. Live GPU-Shader Circular Elemental Orbs right below Mago plate!
+                VillageMageHUD.DrawOrbs(mage.selectedSpell, mage.fire, mage.ice, mage.protection, mage.protectedByMagic);
             }
-            GUI.matrix=previous;
+
+            // 3. Forged Top-Center Wave & Countdown Timer Crest (cleanly below Esc Pause pill!)
+            string phaseTitle = arena.phase switch
+            {
+                ArenaPhase.Preparation => "PREPARACIÓN",
+                ArenaPhase.Rest => $"DESCANSO · HORDA {Mathf.Min(5, arena.wave + 1)} / 5",
+                ArenaPhase.Wave => $"HORDA {arena.wave} / 5",
+                ArenaPhase.Victory => "¡VICTORIA!",
+                _ => "DERROTA DEL EQUIPO"
+            };
+
+            string subLine;
+            float barFrac;
+            bool urgent = false;
+            if (arena.phase == ArenaPhase.Preparation || arena.phase == ArenaPhase.Rest)
+            {
+                int sec = Mathf.CeilToInt(Mathf.Max(0f, arena.countdown));
+                subLine = $"{sec} s  ·  Curas +{arena.HealthRestore} HP";
+                barFrac = arena.countdown / Mathf.Max(1f, arena.restSeconds);
+                urgent = arena.countdown <= 5f;
+            }
+            else if (arena.phase == ArenaPhase.Wave)
+            {
+                int totalWave = (arena.wave >= 1 && arena.wave <= arena.waveSizes.Length) ? arena.waveSizes[arena.wave - 1] : 10;
+                int rem = arena.Remaining;
+                subLine = $"{arena.LivingEnemies} activos  ·  {arena.pending} por aparecer";
+                barFrac = Mathf.Clamp01(rem / (float)Mathf.Max(1, totalWave));
+                urgent = true;
+            }
+            else if (arena.phase == ArenaPhase.Defeat)
+            {
+                subLine = $"Reiniciando en {Mathf.CeilToInt(Mathf.Max(0f, arena.countdown))} s...";
+                barFrac = arena.countdown / SurvivalArena.DefeatRestartSeconds;
+                urgent = true;
+            }
+            else
+            {
+                subLine = $"Pasando al Nivel 3 en {Mathf.CeilToInt(Mathf.Max(0.1f, arena.countdown))} s...";
+                barFrac = 1f - Mathf.Clamp01(arena.countdown / SurvivalArena.VictoryAdvanceSeconds);
+            }
+
+            VillageFantasyHUD.DrawForgedTimerCrest(new Rect(448f, 32f, 384f, 76f), phaseTitle, subLine, barFrac, urgent);
+
+            // 4. Online Room Status / Waiting-for-Partner Banner
+            float bossY = 114f;
+            if (session && (session.Connected || session.onlineRequested || arena.OnlineModeLocked))
+            {
+                string code = !string.IsNullOrWhiteSpace(session.room) ? session.room : BattleMatchConfig.RoomCode;
+                string roomLabel = BattleMatchConfig.IsPublicRoom ? "Sala Pública" : $"Sala {code}";
+                if (session.Connected && session.PlayerCount < 2)
+                {
+                    GUI.Box(new Rect(340f, 114f, 600f, 44f), "", VillageFantasyHUD.PlateStyle);
+                    string waitMsg = BattleMatchConfig.IsPublicRoom
+                        ? "ESPERANDO COMPAÑERO (1/2) · SALA PÚBLICA"
+                        : $"ESPERANDO COMPAÑERO (1/2) · CÓDIGO: {code} · Comparte el código para reconectar";
+                    GUI.Label(new Rect(350f, 118f, 580f, 36f), waitMsg, VillageFantasyHUD.NoticeStyle);
+                    bossY = 164f;
+                }
+                else
+                {
+                    string onlineText = session.Connected
+                        ? $"Online · {roomLabel} · {session.PlayerCount}/2 · Esc: Pausa"
+                        : $"Online · {roomLabel} · {session.status}";
+                    GUI.Box(new Rect(448f, 112f, 384f, 24f), "", VillageFantasyHUD.SubPlateStyle);
+                    GUI.Label(new Rect(456f, 115f, 368f, 18f), onlineText, VillageFantasyHUD.SmallMutedStyle);
+                    bossY = 142f;
+                }
+            }
+
+            // 5. Forged Dark-Fantasy Boss Health Bars (supports 1 or 2 simultaneous Giants!)
+            var bosses = arena.enemies.FindAll(e => e && e.Giant && e.health > 0);
+            if (bosses.Count > 0)
+            {
+                float dt = Time.time > lastBossLagTime + 0.0001f ? Mathf.Min(0.05f, Time.time - lastBossLagTime) : 0f;
+                if (dt > 0f) lastBossLagTime = Time.time;
+
+                float barH = bosses.Count > 1 ? 52f : 60f;
+                for (int i = 0; i < Mathf.Min(bosses.Count, 2); i++)
+                {
+                    var boss = bosses[i];
+                    if (bossLagHp[i] < 0f || boss.health > bossLagHp[i]) bossLagHp[i] = boss.health;
+                    else if (dt > 0f)
+                        bossLagHp[i] = Mathf.MoveTowards(bossLagHp[i], boss.health, boss.maxHealth * 0.25f * dt);
+
+                    string title = bosses.Count > 1
+                        ? (i == 0 ? "JEFE I · GIGANTE DE LA MAZA" : "JEFE II · GIGANTE DE REFUERZO")
+                        : "JEFE · GIGANTE DE LA MAZA";
+                    VillageFantasyHUD.DrawForgedBossBar(
+                        new Rect(390f, bossY + i * (barH + 6f), 500f, barH),
+                        title, boss.health, boss.maxHealth, bossLagHp[i]);
+                }
+                for (int i = bosses.Count; i < 2; i++) bossLagHp[i] = -1f;
+            }
+            else
+            {
+                bossLagHp[0] = -1f;
+                bossLagHp[1] = -1f;
+            }
+
+            // 6. Heroic Victory & Level 2 -> Level 3 Transition Banner
+            if (arena.phase == ArenaPhase.Victory)
+            {
+                System.Action continueNow = !isOnline
+                    ? (System.Action)(() =>
+                    {
+                        BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level3_ShootEmUp, false, true, BattleMatchConfig.RoomCode);
+                    })
+                    : null;
+                BattleLevelTransitionUI.DrawLevelTransition(
+                    completedLevelNumber: 2,
+                    title: "¡NIVEL 2 COMPLETADO!",
+                    subtitle: "¡Jefe Gigante derrotado y Plaza liberada!\n¡Animal Ágil y Valkiria despegan hacia la Fortaleza Aérea Sci-Fi!",
+                    countdownSeconds: arena.countdown,
+                    totalCountdownSeconds: SurvivalArena.VictoryAdvanceSeconds,
+                    isOnline: isOnline,
+                    onContinueNow: continueNow,
+                    primaryBtnLabel: "IR AL NIVEL 3 AHORA →");
+            }
+
+            // 7. Clean status notice only when active (bottom controls strip removed)
+            if (!string.IsNullOrEmpty(arena.notice))
+            {
+                Rect noticeBox = new Rect(190f, 672f, 900f, 30f);
+                GUI.Box(noticeBox, "", VillageFantasyHUD.SubPlateStyle);
+                GUI.Label(new Rect(noticeBox.x + 14f, noticeBox.y + 4f, noticeBox.width - 28f, 22f), arena.notice, VillageFantasyHUD.NoticeStyle);
+            }
+
+            GUI.matrix = previous;
         }
     }
 }
