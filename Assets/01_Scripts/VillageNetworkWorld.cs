@@ -3,6 +3,7 @@ using System.Linq;
 using System.IO;
 using System.Collections.Generic;
 using Fusion;
+using Kingdoms.Menu;
 using UnityEngine;
 
 public struct VillageHeroState : INetworkStruct
@@ -23,10 +24,15 @@ public class VillageNetworkWorld : NetworkBehaviour
 {
     [Networked] public PlayerRef WarriorPlayer {get;set;}
     [Networked] public PlayerRef MagePlayer {get;set;}
+    [Networked] public int HostHeroSlot {get;set;}
     [Networked,Capacity(2)] public NetworkArray<VillageHeroState> Heroes => default;
     [Networked,Capacity(64)] public NetworkArray<VillageEntityState> Entities => default;
     [Networked,Capacity(32)] public NetworkArray<VillageEntityState> Projectiles => default;
     [Networked,Capacity(VillageStar.Capacity)] public NetworkArray<int> StarMasks=>default;
+    [Networked] public int FortressGateHealth {get;set;}
+    [Networked] public NetworkBool FortressSiegeActive {get;set;}
+    [Networked] public int FortressWave {get;set;}
+    [Networked,Capacity(12)] public NetworkArray<VillageEntityState> FortressEnemies => default;
     [Networked] public NetworkBool GateOpen {get;set;}
     [Networked] public NetworkBool Completed {get;set;}
     [Networked] public float Charge {get;set;}
@@ -73,27 +79,36 @@ public class VillageNetworkWorld : NetworkBehaviour
         stars=FindObjectsByType<VillageStar>(FindObjectsInactive.Include).OrderBy(s=>s.id).ToArray();
         if(stars.Length>VillageStar.Capacity||stars.Any(s=>s.id<0||s.id>=VillageStar.Capacity)||stars.Select(s=>s.id).Distinct().Count()!=stars.Length)throw new InvalidOperationException("Invalid star registry");
         if(enemies.Length+chests.Length+zones.Length>64)throw new InvalidOperationException("World snapshot capacity exceeded");
-        if(HasStateAuthority)WarriorPlayer=Runner.LocalPlayer;
+        if(HasStateAuthority)
+        {
+            HostHeroSlot = BattleMatchConfig.LaunchedFromMenu ? Mathf.Clamp(BattleMatchConfig.HostHeroSlot, 0, 1) : 0;
+            if (HostHeroSlot == 0) WarriorPlayer = Runner.LocalPlayer;
+            else MagePlayer = Runner.LocalPlayer;
+            FortressGateHealth = VillageFinalFortress.MaxGateHealth;
+        }
         else {Game.warrior.GetComponent<CharacterController>().enabled=false;Game.mage.GetComponent<CharacterController>().enabled=false;}
     }
     public override void FixedUpdateNetwork()
     {
         if(!HasStateAuthority)return;
         int playerCount = 0;
-        MagePlayer = default;
+        PlayerRef remotePlayer = default;
         foreach (var p in Runner.ActivePlayers)
         {
             playerCount++;
-            if (p != WarriorPlayer) MagePlayer = p;
+            if (p != Runner.LocalPlayer) remotePlayer = p;
         }
+        int hostSlot = Mathf.Clamp(HostHeroSlot, 0, 1);
+        WarriorPlayer = hostSlot == 0 ? Runner.LocalPlayer : remotePlayer;
+        MagePlayer = hostSlot == 0 ? remotePlayer : Runner.LocalPlayer;
         if(playerCount==2)
         {
             var warriorInput = ReadInput(WarriorPlayer, 0, out var warriorPressed);
             var mageInput = ReadInput(MagePlayer, 1, out var magePressed);
             if (!IntroDismissed && !VillageOnline.Instance.Smoke && VillageIntroDialogue.IsActive)
             {
-                if (warriorInput.Buttons.IsSet(10) || VillageIntroDialogue.LocalSkipVoted) IntroWarriorSkip = true;
-                if (mageInput.Buttons.IsSet(10)) IntroMageSkip = true;
+                if (warriorInput.Buttons.IsSet(10) || (hostSlot == 0 && VillageIntroDialogue.LocalSkipVoted)) IntroWarriorSkip = true;
+                if (mageInput.Buttons.IsSet(10) || (hostSlot == 1 && VillageIntroDialogue.LocalSkipVoted)) IntroMageSkip = true;
                 if (IntroWarriorSkip && IntroMageSkip) IntroDismissed = true;
             }
             else
@@ -116,6 +131,32 @@ public class VillageNetworkWorld : NetworkBehaviour
         foreach(var e in enemies)Entities.Set(index++,new VillageEntityState{Active=e&&e.gameObject.activeSelf,Position=e?e.transform.position:Vector3.zero,Health=e?e.health:0,ShieldHealth=e?e.shieldHealth:0,Facing=e?e.Facing:0,Action=e?e.AttackVisual:0,Frozen=e?e.FrozenRemaining:0});
         foreach(var c in chests)Entities.Set(index++,new VillageEntityState{Opened=c.opened,Loot=c.LootActive});
         foreach(var z in zones)Entities.Set(index++,new VillageEntityState{Active=z.gameObject.activeSelf});
+
+        // Sync Final Fortress destructible gate & dynamically spawned siege enemies (Host -> Client!)
+        if (Game.FinalFortress)
+        {
+            var fort = Game.FinalFortress;
+            FortressGateHealth = fort.GateHealth;
+            FortressSiegeActive = fort.SiegeActivated;
+            FortressWave = fort.SpawnedWave;
+            var siege = fort.SiegeEnemies;
+            int fCount = Mathf.Min(12, siege.Count);
+            for (int i = 0; i < fCount; i++)
+            {
+                var fe = siege[i];
+                FortressEnemies.Set(i, new VillageEntityState
+                {
+                    Active = fe && fe.gameObject.activeSelf,
+                    Position = fe ? fe.transform.position : Vector3.zero,
+                    Health = fe ? fe.health : 0,
+                    ShieldHealth = fe ? fe.shieldHealth : 0,
+                    Facing = fe ? fe.Facing : 0f,
+                    Action = fe ? fe.AttackVisual : 0f,
+                    Frozen = fe ? fe.FrozenRemaining : 0f
+                });
+            }
+            for (int i = fCount; i < 12; i++) FortressEnemies.Set(i, default);
+        }
 
         // Zero-allocation projectile capture using static Active registries (no FindObjectsByType & no .material cloning!)
         int slot = 0;
@@ -191,6 +232,7 @@ public class VillageNetworkWorld : NetworkBehaviour
         VillageIntroDialogue.SyncOnlineState(IntroDismissed, IntroWarriorSkip, IntroMageSkip);
         if(!HasStateAuthority)
         {
+            BattleMatchConfig.HostHeroSlot = Mathf.Clamp(HostHeroSlot, 0, 1);
             if (appliedResetSerial != ResetSerial)
             {
                 appliedResetSerial = ResetSerial;
@@ -221,6 +263,33 @@ public class VillageNetworkWorld : NetworkBehaviour
             }
             foreach(var c in chests){var s=Entities[index++];c.ApplyRemote(s.Opened,s.Loot);}
             foreach(var z in zones){var a=Entities[index++].Active;if(z.gameObject.activeSelf!=a)z.gameObject.SetActive(a);}
+
+            // Mirror Final Fortress gate & siege enemies identically from Host!
+            if (Game.FinalFortress)
+            {
+                Game.FinalFortress.ApplyNetworkState(FortressGateHealth, FortressSiegeActive, FortressWave);
+                var siege = Game.FinalFortress.SiegeEnemies;
+                int fCount = Mathf.Min(12, siege.Count);
+                for (int i = 0; i < fCount; i++)
+                {
+                    var fe = siege[i];
+                    if (!fe) continue;
+                    var s = FortressEnemies[i];
+                    var cc = fe.GetComponent<CharacterController>();
+                    if (cc && cc.enabled) cc.enabled = false;
+                    bool wasActive = fe.gameObject.activeSelf;
+                    bool revivedRemote = (!wasActive && s.Active) || (fe.health <= 0 && s.Health > 0);
+                    if (wasActive != s.Active) fe.gameObject.SetActive(s.Active);
+                    if (revivedRemote) fe.RestoreVisualOnRemoteRevive();
+                    if (!wasActive || Vector3.Distance(fe.transform.position, s.Position) > 3.5f)
+                        fe.transform.position = s.Position;
+                    else
+                        fe.transform.position = Vector3.Lerp(fe.transform.position, s.Position, smoothT);
+                    fe.health = s.Health;
+                    fe.shieldHealth = s.ShieldHealth;
+                    fe.ApplyRemote(s.Facing, s.Action, s.Frozen);
+                }
+            }
             for(int i=0;i<32;i++)
             {
                 var s=Projectiles[i];

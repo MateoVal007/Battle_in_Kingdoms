@@ -36,7 +36,7 @@ namespace Kingdoms.ShootEmUp
         public int TeamLives { get; private set; }
         public int Stars { get; private set; }
         public int Score { get; private set; }
-        public string Notice { get; private set; } = "Tramo 1 · Animal Ágil y Valkiria — llega al Punto de Vuelo";
+        public string Notice { get; private set; } = "Tramo 1 · Kethra y Valkiria — llega al Punto de Vuelo";
         public int RemainingChamberEnemies { get; private set; }
         public bool InStartGrace => Time.time < startGraceUntil;
         float startGraceUntil;
@@ -78,6 +78,7 @@ namespace Kingdoms.ShootEmUp
         float localAimDeg;
         float lastRearAlertAt = -10f;
         Collider chamberEntryWallCollider;
+        Collider postFlightBackWallCollider;
 
         public readonly List<ShootEmUpEnemy> Enemies = new List<ShootEmUpEnemy>();
         public readonly List<ShootEmUpLadder> Ladders = new List<ShootEmUpLadder>();
@@ -146,6 +147,8 @@ namespace Kingdoms.ShootEmUp
             var entryWallGo = GameObject.Find("Muro entrada cámara");
             if (entryWallGo) chamberEntryWallCollider = entryWallGo.GetComponent<Collider>();
 
+            EnsureLevelBoundsAndFlightObstacles();
+
             if (BattleMatchConfig.LaunchedFromMenu)
                 ActiveLocalHero = Mathf.Clamp(BattleMatchConfig.LocalHeroSlot, 0, 1);
 
@@ -166,8 +169,8 @@ namespace Kingdoms.ShootEmUp
             }
 
             SetNotice(OnlineModeLocked
-                ? "Nivel 3 Online · Animal Ágil y Valkiria (S agachar · Esc: Pausa)"
-                : "Nivel 3 · Animal Ágil y Valkiria (S agachar · Tab alternar compañero)", 6f);
+                ? "Nivel 3 Online · Kethra y Valkiria (S agachar · Esc: Pausa)"
+                : "Nivel 3 · Kethra y Valkiria (S agachar · Tab alternar compañero)", 6f);
         }
 
         void Update()
@@ -415,21 +418,146 @@ namespace Kingdoms.ShootEmUp
             return new Vector3(targetX, groundY + 0.04f, 0f);
         }
 
+        void EnsureLevelBoundsAndFlightObstacles()
+        {
+            if (GameObject.Find("N3_BloqueosTechoYColisiones")) return;
+            var root = new GameObject("N3_BloqueosTechoYColisiones").transform;
+
+            // 1. Seal the Closed Chamber ceiling (Tramo 3: x=226..320) with a massive solid upper rock mass & invisible wall
+            //    so Animal Ágil's double jump can NEVER get on top of the ceiling!
+            var chamberRoof = GameObject.Find("Techo cámara");
+            Material ceilingMat = null;
+            if (chamberRoof)
+            {
+                var r = chamberRoof.GetComponent<Renderer>();
+                if (r) ceilingMat = r.sharedMaterial;
+                // Keep bottom face at y ≈ 11.3 while extending solid collider 18m upward!
+                var boxCol = chamberRoof.GetComponent<BoxCollider>();
+                if (boxCol)
+                {
+                    float sy = Mathf.Max(0.1f, chamberRoof.transform.lossyScale.y);
+                    float targetWorldH = 18f;
+                    boxCol.size = new Vector3(1f, targetWorldH / sy, 1.35f);
+                    boxCol.center = new Vector3(0f, (targetWorldH * 0.5f - sy * 0.5f) / sy, 0f);
+                }
+            }
+            if (!ceilingMat)
+            {
+                var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                ceilingMat = new Material(sh);
+                ceilingMat.SetColor("_BaseColor", new Color(0.20f, 0.21f, 0.25f));
+            }
+
+            // Fill overhead ceiling mass with layered solid cave rock blocks & ceiling ribs so the top is completely sealed visually & physically
+            for (int i = 0; i < 12; i++)
+            {
+                float rx = 230f + i * 8f;
+                var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                block.name = $"BloqueTechoCamara_{i + 1}";
+                block.transform.SetParent(root, false);
+                block.transform.position = new Vector3(rx, 14.5f, 0.2f);
+                block.transform.localScale = new Vector3(8.4f, 6.8f, 3.8f);
+                block.GetComponent<Renderer>().sharedMaterial = ceilingMat;
+
+                var rib = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                rib.name = $"RelieveTechoCamara_{i + 1}";
+                Destroy(rib.GetComponent<Collider>());
+                rib.transform.SetParent(root, false);
+                rib.transform.position = new Vector3(rx + (i % 2 == 0 ? 1.2f : -1.2f), 11.05f, 0.8f);
+                rib.transform.rotation = Quaternion.Euler(0f, 0f, i % 2 == 0 ? 6f : -6f);
+                rib.transform.localScale = new Vector3(4.6f, 1.35f, 2.2f);
+                rib.GetComponent<Renderer>().sharedMaterial = ceilingMat;
+            }
+
+            // 2. Extend the Chamber entrance left wall (x=226) and Post-Flight Bridge back wall (x=633) to 40m tall
+            //    so heroes can NEVER double-jump backwards off the on-foot platforms or over the roof edge!
+            if (chamberEntryWallCollider)
+            {
+                chamberEntryWallCollider.transform.position = new Vector3(226.2f, 14f, 0f);
+                chamberEntryWallCollider.transform.localScale = new Vector3(1.2f, 40f, 4.4f);
+            }
+
+            var postWall = GameObject.Find("Muro trasero puente final");
+            if (postWall)
+            {
+                postWall.transform.position = new Vector3(633.0f, 14f, 0f);
+                postWall.transform.localScale = new Vector3(1.2f, 40f, 4.4f);
+                postFlightBackWallCollider = postWall.GetComponent<Collider>();
+            }
+            else
+            {
+                var bw = new GameObject("Muro trasero puente final (Auto)");
+                bw.transform.SetParent(root, false);
+                bw.transform.position = new Vector3(633.0f, 14f, 0f);
+                var bc = bw.AddComponent<BoxCollider>();
+                bc.size = new Vector3(1.2f, 40f, 4.4f);
+                postFlightBackWallCollider = bc;
+            }
+
+            // Also seal the ceiling above Post-Flight Bridge (x=633..715, y=10.6..28) so nobody climbs over arches!
+            var bridgeRoof = new GameObject("TechoInvisiblePuenteFinal");
+            bridgeRoof.transform.SetParent(root, false);
+            bridgeRoof.transform.position = new Vector3(674f, 19.6f, 0f);
+            var bridgeRoofCol = bridgeRoof.AddComponent<BoxCollider>();
+            bridgeRoofCol.size = new Vector3(84f, 18f, 4.4f);
+
+            // 3. Ensure ALL Flight obstacle towers & overhead arches have solid, full-depth colliders aligned to their visuals!
+            foreach (var col in FindObjectsByType<BoxCollider>(FindObjectsInactive.Include))
+            {
+                if (!col) continue;
+                string n = col.gameObject.name;
+                bool isTowerCol = n.StartsWith("Colisión torre", System.StringComparison.OrdinalIgnoreCase)
+                               || n.StartsWith("Colisión trinchera", System.StringComparison.OrdinalIgnoreCase)
+                               || n.StartsWith("Torre final", System.StringComparison.OrdinalIgnoreCase);
+                bool isArchCol  = n.StartsWith("Colisión arco", System.StringComparison.OrdinalIgnoreCase)
+                               || n.StartsWith("Colisión techo", System.StringComparison.OrdinalIgnoreCase);
+                if (!isTowerCol && !isArchCol) continue;
+
+                col.enabled = true;
+                col.isTrigger = false;
+                Vector3 sz = col.size;
+                Vector3 ls = col.transform.lossyScale;
+                float curWorldZ = Mathf.Abs(sz.z * ls.z);
+                if (curWorldZ < 3.4f && Mathf.Abs(ls.z) > 0.01f)
+                    sz.z = 3.4f / Mathf.Abs(ls.z);
+                if (isArchCol && Mathf.Abs(ls.y) > 0.01f)
+                {
+                    float extraY = 0.65f / Mathf.Abs(ls.y);
+                    sz.y += extraY;
+                    col.center = new Vector3(col.center.x, col.center.y - extraY * 0.5f, col.center.z);
+                }
+                col.size = sz;
+            }
+        }
+
         void UpdateChamberEntryWallCollision()
         {
-            if (!chamberEntryWallCollider) return;
             if (Mode == LevelMode.Flight || Mode == LevelMode.TransitionToFoot || Mode == LevelMode.TransitionToFlight)
             {
-                chamberEntryWallCollider.enabled = false;
+                if (chamberEntryWallCollider) chamberEntryWallCollider.enabled = false;
+                if (postFlightBackWallCollider) postFlightBackWallCollider.enabled = false;
                 return;
             }
-            bool allInside = true;
-            foreach (var h in heroes)
+            if (chamberEntryWallCollider)
             {
-                if (!h || h.IsDown) continue;
-                if (h.transform.position.x < 227.5f) { allInside = false; break; }
+                bool allInsideChamber = true;
+                foreach (var h in heroes)
+                {
+                    if (!h || h.IsDown) continue;
+                    if (h.transform.position.x < 227.0f) { allInsideChamber = false; break; }
+                }
+                chamberEntryWallCollider.enabled = Mode == LevelMode.OnFoot && allInsideChamber;
             }
-            chamberEntryWallCollider.enabled = Mode == LevelMode.OnFoot && allInside;
+            if (postFlightBackWallCollider)
+            {
+                bool allOnBridge = true;
+                foreach (var h in heroes)
+                {
+                    if (!h || h.IsDown) continue;
+                    if (h.transform.position.x < 634.0f) { allOnBridge = false; break; }
+                }
+                postFlightBackWallCollider.enabled = Mode == LevelMode.OnFoot && allOnBridge;
+            }
         }
 
         public void IgnoreHeroToHeroCollisions()
@@ -774,10 +902,12 @@ namespace Kingdoms.ShootEmUp
         {
             if (collectedExtraLives.Contains(uniqueId)) return false;
             collectedExtraLives.Add(uniqueId);
-            if (TeamLives < config.maxTeamLives)
+            var target = collector ? collector : (heroes != null && heroes.Length > 0 ? heroes[Mathf.Clamp(ActiveLocalHero, 0, heroes.Length - 1)] : null);
+            if (target && target.lives < config.maxTeamLives)
             {
-                TeamLives++;
-                SetNotice(string.IsNullOrEmpty(customNotice) ? $"¡Vida extra del equipo! ({TeamLives} vidas)" : customNotice, 2.8f);
+                target.lives++;
+                SyncTotalLives();
+                SetNotice(string.IsNullOrEmpty(customNotice) ? $"¡Vida extra para {target.DisplayName}! ({target.lives} vidas)" : customNotice, 2.8f);
             }
             else
             {
@@ -789,14 +919,25 @@ namespace Kingdoms.ShootEmUp
             return true;
         }
 
+        void SyncTotalLives()
+        {
+            int sum = 0;
+            if (heroes != null)
+                for (int i = 0; i < heroes.Length; i++)
+                    if (heroes[i]) sum += Mathf.Max(0, heroes[i].lives);
+            TeamLives = sum;
+        }
+
         public void AddStar()
         {
             Stars++;
             Score += 100;
-            if (Stars % 100 == 0 && TeamLives < config.maxTeamLives)
+            if (Stars % 100 == 0 && heroes != null)
             {
-                TeamLives++;
-                SetNotice("¡100 estrellas! +1 vida para el equipo", 3f);
+                for (int i = 0; i < heroes.Length; i++)
+                    if (heroes[i] && heroes[i].lives < config.maxTeamLives) heroes[i].lives++;
+                SyncTotalLives();
+                SetNotice("¡100 estrellas! +1 vida para cada jugador", 3f);
             }
         }
 
@@ -804,13 +945,14 @@ namespace Kingdoms.ShootEmUp
 
         public bool TryReviveHeroWithLife(int heroId)
         {
-            if (Mode == LevelMode.Defeat || Mode == LevelMode.Victory || defeatResetTimer > 0f || TeamLives <= 0)
+            if (Mode == LevelMode.Defeat || Mode == LevelMode.Victory || defeatResetTimer > 0f)
                 return false;
             if (heroes == null || heroId < 0 || heroId >= heroes.Length) return false;
             var h = heroes[heroId];
-            if (!h || !h.IsDown) return false;
+            if (!h || !h.IsDown || h.lives <= 0) return false;
 
-            TeamLives = Mathf.Max(0, TeamLives - 1);
+            h.lives = Mathf.Max(0, h.lives - 1);
+            SyncTotalLives();
             var partner = heroes[1 - heroId];
             bool flying = Mode == LevelMode.Flight;
             Vector3 anchor;
@@ -829,25 +971,26 @@ namespace Kingdoms.ShootEmUp
                     : ((partner && !partner.IsDown) ? partner.transform.position : CheckpointPos);
             }
             Vector3 revivePos = flying
-                ? ClampToFlightViewport(anchor)
+                ? FindSafeFlightPos(anchor)
                 : FindSafeRevivePos(anchor);
 
             h.ReviveAt(revivePos, config.maxHealth, config.respawnProtectionSeconds, flying);
             BattleSoundManager.Play(BattleSfx.RessurectionPlayer, 0.95f);
             IgnoreHeroToHeroCollisions();
-            SetNotice($"{h.DisplayName} revivió con T · Vidas del equipo: {TeamLives}", 3f);
+            SetNotice($"{h.DisplayName} revivió con T · Vidas restantes: {h.lives}", 3f);
             return true;
         }
 
         public bool ConsumeLifeOnPitfall(ShootEmUpHero h)
         {
-            if (Mode != LevelMode.OnFoot || !h || TeamLives <= 0) return false;
-            TeamLives--;
+            if (Mode != LevelMode.OnFoot || !h || h.lives <= 0) return false;
+            h.lives = Mathf.Max(0, h.lives - 1);
+            SyncTotalLives();
             Vector3 cp = CheckpointPos + new Vector3(h.IsAnimal ? -1.0f : 1.0f, 0.25f, 0f);
             Vector3 safePos = new Vector3(cp.x, Mathf.Max(0.25f, cp.y), 0f);
             h.ReviveAt(safePos, config.maxHealth, config.respawnProtectionSeconds, false);
             IgnoreHeroToHeroCollisions();
-            SetNotice($"¡{h.DisplayName} cayó al vacío! -1 vida · Reanimado en punto de control ({TeamLives} vidas)", 3.0f);
+            SetNotice($"¡{h.DisplayName} cayó al vacío! -1 vida · Vidas restantes: {h.lives}", 3.0f);
             return true;
         }
 
@@ -857,16 +1000,29 @@ namespace Kingdoms.ShootEmUp
             foreach (var p in FindObjectsByType<ShootEmUpProjectile>(FindObjectsInactive.Include))
                 Destroy(p.gameObject);
 
-            TeamLives = Mathf.Max(0, TeamLives - 1);
-            if (TeamLives > 0)
+            bool anyHasLife = false;
+            if (heroes != null)
             {
-                SetNotice($"Caíste en combate · Reapareciendo en checkpoint ({TeamLives} vidas restantes)...", 2.2f);
+                for (int i = 0; i < heroes.Length; i++)
+                {
+                    if (heroes[i] && heroes[i].lives > 0)
+                    {
+                        heroes[i].lives = Mathf.Max(0, heroes[i].lives - 1);
+                        anyHasLife = true;
+                    }
+                }
+            }
+            SyncTotalLives();
+
+            if (anyHasLife)
+            {
+                SetNotice("Ambos cayeron · Reapareciendo en checkpoint...", 2.2f);
                 defeatResetTimer = 2.15f;
             }
             else
             {
                 Mode = LevelMode.Defeat;
-                SetNotice("DERROTA · Sin vidas del equipo — Pulsa R para reiniciar el nivel", 20f);
+                SetNotice("DERROTA · Sin vidas restantes — Pulsa R para reiniciar el nivel", 20f);
             }
         }
 
@@ -913,7 +1069,10 @@ namespace Kingdoms.ShootEmUp
 
         public void RestartFromBeginning()
         {
-            TeamLives = config.initialTeamLives;
+            if (heroes != null)
+                for (int i = 0; i < heroes.Length; i++)
+                    if (heroes[i]) heroes[i].lives = config.initialTeamLives;
+            SyncTotalLives();
             Stars = 0;
             Score = 0;
             collectedExtraLives.Clear();
@@ -984,6 +1143,35 @@ namespace Kingdoms.ShootEmUp
                 Mode = LevelMode.OnFoot;
                 BeginTransitionToFlight(720f, 836f, 5.6f);
             }
+        }
+
+        Vector3 FindSafeFlightPos(Vector3 near)
+        {
+            Vector3 clamped = ClampToFlightViewport(near);
+            Vector3[] candidates =
+            {
+                clamped,
+                ClampToFlightViewport(new Vector3(ScrollX - 1.5f, FlightBaseY + 1.0f, 0f)),
+                ClampToFlightViewport(new Vector3(ScrollX + 1.5f, FlightBaseY + 1.2f, 0f)),
+                ClampToFlightViewport(new Vector3(ScrollX, FlightBaseY + 2.2f, 0f)),
+                ClampToFlightViewport(new Vector3(ScrollX - 2.5f, FlightBaseY + 2.2f, 0f)),
+                ClampToFlightViewport(new Vector3(ScrollX + 2.5f, FlightBaseY, 0f))
+            };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                Vector3 c = candidates[i];
+                var hits = Physics.OverlapCapsule(c + Vector3.up * 0.45f, c + Vector3.up * 1.45f, 0.48f, ~0, QueryTriggerInteraction.Ignore);
+                bool blocked = false;
+                for (int h = 0; h < hits.Length; h++)
+                {
+                    if (!hits[h]) continue;
+                    if (hits[h].GetComponentInParent<ShootEmUpHero>() || hits[h].GetComponentInParent<ShootEmUpEnemy>()) continue;
+                    blocked = true;
+                    break;
+                }
+                if (!blocked) return c;
+            }
+            return ClampToFlightViewport(new Vector3(ScrollX, FlightBaseY + 1.2f, 0f));
         }
 
         Vector3 FindSafeRevivePos(Vector3 near)

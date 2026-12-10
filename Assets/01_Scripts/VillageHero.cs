@@ -200,12 +200,14 @@ public class VillageHero : MonoBehaviour
             return;
         }
         var m = Mouse.current;
-        bool mouseAttack = m != null && m.leftButton.wasPressedThisFrame && !Kingdoms.Menu.BattlePauseMenu.IsPaused;
-        Simulate(isMage ? (k.rightArrowKey.isPressed ? 1 : 0) - (k.leftArrowKey.isPressed ? 1 : 0) : (k.dKey.isPressed ? 1 : 0) - (k.aKey.isPressed ? 1 : 0),
-            isMage ? k.upArrowKey.wasPressedThisFrame : k.spaceKey.wasPressedThisFrame || (k.wKey.wasPressedThisFrame&&!k.lKey.isPressed),
+        bool notPaused = !Kingdoms.Menu.BattlePauseMenu.IsPaused;
+        bool mouseAttack = m != null && m.leftButton.wasPressedThisFrame && notPaused;
+        bool shieldHeld = !isMage && (k.lKey.isPressed || (m != null && m.rightButton.isPressed && notPaused));
+        Simulate((k.dKey.isPressed ? 1 : 0) - (k.aKey.isPressed ? 1 : 0),
+            k.spaceKey.wasPressedThisFrame || (k.wKey.wasPressedThisFrame && !shieldHeld),
             (isMage ? k.kKey.wasPressedThisFrame || k.fKey.wasPressedThisFrame : k.fKey.wasPressedThisFrame) || mouseAttack,
-            !isMage && k.lKey.isPressed, Time.deltaTime,
-            (isMage?k.downArrowKey.isPressed:k.sKey.isPressed),!isMage&&(k.wKey.isPressed||k.upArrowKey.isPressed),
+            shieldHeld, Time.deltaTime,
+            k.sKey.isPressed, !isMage && k.wKey.isPressed,
             isMage?(k.eKey.wasPressedThisFrame?1:0)-(k.qKey.wasPressedThisFrame?1:0):0,isMage&&k.rKey.wasPressedThisFrame,
             !isMage&&(k.leftShiftKey.isPressed||k.rightShiftKey.isPressed));
     }
@@ -275,7 +277,7 @@ public class VillageHero : MonoBehaviour
         if (attack && Time.time >= nextAttack)
             Attack();
         UpdatePresentation();
-        if (transform.position.y < -7) { health=0; blocking=casting=false; game.OnDown(this); }
+        if (transform.position.y < -7) { health=0; blocking=casting=false; BattleSoundManager.Play(BattleSfx.PlayerDied, 0.92f); game.OnDown(this); }
     }
 
     void UpdatePresentation()
@@ -321,11 +323,12 @@ public class VillageHero : MonoBehaviour
             FireBolt("Ninguno");
             return;
         }
-        BattleSoundManager.Play(hasEquipment ? BattleSfx.SwordAttack : BattleSfx.Punch, 0.85f);
+        if (hasEquipment) BattleSoundManager.Play(BattleSfx.SwordAttack, 0.85f);
+        bool hitChest = false;
         foreach(var chest in FindObjectsByType<VillageChest>())
         {
             Vector3 delta=chest.transform.position-transform.position;
-            if(Mathf.Abs(delta.y)<2 && delta.x*facing>=-.3f && Mathf.Abs(delta.x)<(hasEquipment?2.5f:1.8f))chest.Hit();
+            if(Mathf.Abs(delta.y)<2 && delta.x*facing>=-.3f && Mathf.Abs(delta.x)<(hasEquipment?2.5f:1.8f)){chest.Hit();hitChest=true;}
         }
         bool hitArmored = false;
         bool hitFlesh = false;
@@ -353,8 +356,9 @@ public class VillageHero : MonoBehaviour
             if (game.FinalFortress.TryHitGate(hasEquipment ? (combo == 2 ? 35 : 22) : 10, transform.position + Vector3.right * facing * 1.15f))
                 hitArmored = true;
         }
-        if (hitFlesh) BattleSoundManager.Play(hasEquipment ? BattleSfx.SwordSliceHit : BattleSfx.PunchHit, 0.90f);
-        else if (hitArmored) BattleSoundManager.Play(hasEquipment ? BattleSfx.SwordHit : BattleSfx.PunchHit, 0.88f);
+        if (hitFlesh) BattleSoundManager.Play(hasEquipment ? BattleSfx.SwordSliceHit : BattleSfx.Punch, 0.90f);
+        else if (hitArmored) BattleSoundManager.Play(hasEquipment ? BattleSfx.SwordHit : BattleSfx.Punch, 0.88f);
+        else if (!hasEquipment && hitChest) BattleSoundManager.Play(BattleSfx.Punch, 0.85f);
     }
 
     void FireBolt(string kind)
@@ -372,7 +376,7 @@ public class VillageHero : MonoBehaviour
     public void Revive(Vector3 position, int restoredHealth)
     {
         Teleport(position);health=restoredHealth;immuneUntil=Time.time+RecoveryDuration;blocking=casting=false;
-        BattleSoundManager.Play(BattleSfx.RessurectionPlayer, 0.90f);
+        BattleSoundManager.Play(BattleSfx.ResurrectedPlayerL12, 0.92f);
     }
     public float ItemCharge(int index)=>index==0?fireCharge:index==1?iceCharge:protectionCharge;
     void SetCharge(int index,float value){if(index==0)fireCharge=value;else if(index==1)iceCharge=value;else protectionCharge=value;}
@@ -447,7 +451,7 @@ public class VillageHero : MonoBehaviour
         health -= amount - absorbed;
         if(!isMage&&hasEquipment&&armor==0){hasEquipment=false;blocking=shieldUp=false;BattleSoundManager.Play(BattleSfx.LostArmor, 0.92f);if(health>0)warriorVisual?.BeginArmorBreak();game.notice="Equipo roto · F: puñetazo";UpdatePresentation();}
         immuneUntil = Time.time + RecoveryDuration;
-        if (health <= 0) { health=0; blocking=casting=false; vertical=0; game.OnDown(this); }
+        if (health <= 0) { health=0; blocking=casting=false; vertical=0; BattleSoundManager.Play(BattleSfx.PlayerDied, 0.92f); game.OnDown(this); }
         UpdateProtection();
         return true;
     }

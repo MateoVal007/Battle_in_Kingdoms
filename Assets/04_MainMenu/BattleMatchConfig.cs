@@ -63,7 +63,7 @@ namespace Kingdoms.Menu
         public static string HeroName(BattleLevelId id, int slot)
         {
             if (id == BattleLevelId.Level3_ShootEmUp)
-                return slot == 0 ? "Animal Ágil" : "Valkiria";
+                return slot == 0 ? "Kethra" : "Valkiria";
             return slot == 0 ? "Guerrero" : "Mago";
         }
 

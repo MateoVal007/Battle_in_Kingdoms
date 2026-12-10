@@ -22,7 +22,7 @@ namespace Kingdoms.ShootEmUp
         public int PlayerCount => Connected ? runner.ActivePlayers.Count() : 0;
 
         public string room = "fortaleza-03";
-        public string status = "Modo local · Tab alterna entre Animal Ágil y Valkiria";
+        public string status = "Modo local · Tab alterna entre Kethra y Valkiria";
         public bool showMenu;
         public bool onlineRequested;
 
@@ -153,8 +153,8 @@ namespace Kingdoms.ShootEmUp
                     int mySlot = BattleMatchConfig.LaunchedFromMenu
                         ? (host ? BattleMatchConfig.HostHeroSlot : 1 - BattleMatchConfig.HostHeroSlot)
                         : (host ? 0 : 1);
-                    string heroLabel = mySlot == 0 ? "Animal Ágil" : "Valkiria";
-                    string partnerLabel = mySlot == 0 ? "Valkiria" : "Animal Ágil";
+                    string heroLabel = mySlot == 0 ? "Kethra" : "Valkiria";
+                    string partnerLabel = mySlot == 0 ? "Valkiria" : "Kethra";
                     status = host ? $"Sala creada · Eres {heroLabel} (esperando a {partnerLabel})" : $"Conectado · Eres {heroLabel}";
                     showMenu = false;
                 }
@@ -214,7 +214,7 @@ namespace Kingdoms.ShootEmUp
 
         public void OnPlayerJoined(NetworkRunner r, PlayerRef p)
         {
-            status = $"Conectados: {r.ActivePlayers.Count()}/2 · Tú: {(IsHost ? "Animal Ágil" : "Valkiria")}";
+            status = $"Conectados: {r.ActivePlayers.Count()}/2 · Tú: {(IsHost ? "Kethra" : "Valkiria")}";
         }
 
         public void OnPlayerLeft(NetworkRunner r, PlayerRef p)

@@ -11,13 +11,14 @@ namespace Kingdoms.Survival
         Camera view;
         Vector3 focus;
         bool initialized;
-        // Slightly lower indoor angle so players look bigger up close and the enclosed hall walls/beams frame the room!
-        readonly Vector3 offset = new Vector3(0f, 0.44f, -0.898f).normalized;
+        // Comfortable lower-pitched indoor angle so players stay crisp and camera NEVER tilts steeply downward!
+        readonly Vector3 offset = new Vector3(0f, 0.39f, -0.920f).normalized;
 
         // Interior hall clamping bounds kept cleanly inside the 3D grey fortress stone walls and below the oak ceiling beams
         const float MinCamX = -27.2f, MaxCamX = 27.2f;
-        const float MinCamY = 5.2f,   MaxCamY = 21.2f;
+        const float MinCamY = 5.2f,   MaxCamY = 18.5f;
         const float MinCamZ = -52.6f, MaxCamZ = 15.8f;
+        const float MinFocusZ = -39.0f;
 
         void Awake() { view = GetComponent<Camera>(); }
         void LateUpdate() { Fit(Time.deltaTime); }
@@ -36,6 +37,7 @@ namespace Kingdoms.Survival
             Vector3 center = (h0.Down && !h1.Down) ? b + Vector3.up * 1.1f
                            : (h1.Down && !h0.Down) ? a + Vector3.up * 1.1f
                            : (a + b) * 0.5f + Vector3.up * 1.1f;
+            center.z = Mathf.Max(center.z, MinFocusZ);
 
             focus = immediate || !initialized ? center : Vector3.Lerp(focus, center, 1f - Mathf.Exp(-6.5f * dt));
             initialized = true;

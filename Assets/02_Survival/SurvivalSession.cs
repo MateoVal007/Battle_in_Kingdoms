@@ -178,10 +178,12 @@ namespace Kingdoms.Survival
         public void OnInput(NetworkRunner r, NetworkInput input)
         {
             var arena = SurvivalArena.Instance;
-            int slot = arena ? arena.activeHero : (IsHost ? 0 : 1);
+            int slot = Mathf.Clamp(arena ? arena.activeHero : (IsHost ? 0 : 1), 0, 1);
+            if (!SurvivalNetworkProbe.Instance && arena && arena.input != null && arena.sharedCamera)
+                arena.commands[slot] = arena.input.Read(arena.commands[slot], arena.sharedCamera.GetComponent<Camera>());
             input.Set(SurvivalNetworkProbe.Instance
                 ? SurvivalNetworkProbe.Instance.Input(IsHost)
-                : arena ? arena.commands[Mathf.Clamp(slot, 0, 1)] : default(SurvivalCommand));
+                : arena ? arena.commands[slot] : default(SurvivalCommand));
         }
 
         public void OnPlayerJoined(NetworkRunner r, PlayerRef p) { status = "Jugadores: " + r.ActivePlayers.Count() + "/2"; }

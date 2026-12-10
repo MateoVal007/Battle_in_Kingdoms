@@ -27,11 +27,13 @@ public enum BattleSfx
     MachineShoot,
     MagicProyectileNormal,
     PlasmaItemPick,
+    PlayerDied,
     PotionPick,
     Punch,
     PunchHit,
     ReactorExplotion,
     RessurectionPlayer,
+    ResurrectedPlayerL12,
     RisingToFly,
     ShieldDesactivation,
     ShieldEnergyActive,
@@ -58,6 +60,7 @@ public struct BattleSoundEntry
 public sealed class BattleSoundBank : ScriptableObject
 {
     public BattleSoundEntry[] entries;
+    public AudioClip menuMusic;
     public AudioClip level1Music;
     public AudioClip level2Music;
     public AudioClip level3Music;

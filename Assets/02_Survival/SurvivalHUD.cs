@@ -96,7 +96,6 @@ namespace Kingdoms.Survival
             VillageFantasyHUD.DrawForgedTimerCrest(new Rect(448f, 32f, 384f, 76f), phaseTitle, subLine, barFrac, urgent);
 
             // 4. Online Room Status / Waiting-for-Partner Banner
-            float bossY = 114f;
             if (session && (session.Connected || session.onlineRequested || arena.OnlineModeLocked))
             {
                 string code = !string.IsNullOrWhiteSpace(session.room) ? session.room : BattleMatchConfig.RoomCode;
@@ -108,7 +107,6 @@ namespace Kingdoms.Survival
                         ? "ESPERANDO COMPAÑERO (1/2) · SALA PÚBLICA"
                         : $"ESPERANDO COMPAÑERO (1/2) · CÓDIGO: {code} · Comparte el código para reconectar";
                     GUI.Label(new Rect(350f, 118f, 580f, 36f), waitMsg, VillageFantasyHUD.NoticeStyle);
-                    bossY = 164f;
                 }
                 else
                 {
@@ -117,31 +115,35 @@ namespace Kingdoms.Survival
                         : $"Online · {roomLabel} · {session.status}";
                     GUI.Box(new Rect(448f, 112f, 384f, 24f), "", VillageFantasyHUD.SubPlateStyle);
                     GUI.Label(new Rect(456f, 115f, 368f, 18f), onlineText, VillageFantasyHUD.SmallMutedStyle);
-                    bossY = 142f;
                 }
             }
 
-            // 5. Forged Dark-Fantasy Boss Health Bars (supports 1 or 2 simultaneous Giants!)
+            // 5. Forged Dark-Fantasy Boss Health Bars placed cleanly at BOTTOM-CENTER (side-by-side when 2 Giants!)
+            //    so they NEVER obstruct the arena combat view!
             var bosses = arena.enemies.FindAll(e => e && e.Giant && e.health > 0);
             if (bosses.Count > 0)
             {
                 float dt = Time.time > lastBossLagTime + 0.0001f ? Mathf.Min(0.05f, Time.time - lastBossLagTime) : 0f;
                 if (dt > 0f) lastBossLagTime = Time.time;
 
-                float barH = bosses.Count > 1 ? 52f : 60f;
-                for (int i = 0; i < Mathf.Min(bosses.Count, 2); i++)
+                float bottomY = 664f;
+                int shownCount = Mathf.Min(bosses.Count, 2);
+                for (int i = 0; i < shownCount; i++)
                 {
                     var boss = bosses[i];
                     if (bossLagHp[i] < 0f || boss.health > bossLagHp[i]) bossLagHp[i] = boss.health;
                     else if (dt > 0f)
                         bossLagHp[i] = Mathf.MoveTowards(bossLagHp[i], boss.health, boss.maxHealth * 0.25f * dt);
 
-                    string title = bosses.Count > 1
+                    string title = shownCount > 1
                         ? (i == 0 ? "JEFE I · GIGANTE DE LA MAZA" : "JEFE II · GIGANTE DE REFUERZO")
                         : "JEFE · GIGANTE DE LA MAZA";
-                    VillageFantasyHUD.DrawForgedBossBar(
-                        new Rect(390f, bossY + i * (barH + 6f), 500f, barH),
-                        title, boss.health, boss.maxHealth, bossLagHp[i]);
+
+                    Rect barRect = shownCount > 1
+                        ? new Rect(i == 0 ? 298f : 648f, bottomY, 334f, 44f)
+                        : new Rect(420f, bottomY, 440f, 46f);
+
+                    VillageFantasyHUD.DrawForgedBossBar(barRect, title, boss.health, boss.maxHealth, bossLagHp[i]);
                 }
                 for (int i = bosses.Count; i < 2; i++) bossLagHp[i] = -1f;
             }
@@ -151,7 +153,25 @@ namespace Kingdoms.Survival
                 bossLagHp[1] = -1f;
             }
 
-            // 6. Heroic Victory & Level 2 -> Level 3 Transition Banner
+            // 6. Compact pulsing [T] Revive badge right beside the player's HUD plate!
+            if (arena.phase != ArenaPhase.Defeat && arena.phase != ArenaPhase.Victory && !arena.TeamWiped)
+            {
+                if (isOnline)
+                {
+                    var mine = arena.Selected;
+                    if (mine && mine.Down && mine.lives > 0)
+                        BattleRevivePromptUI.Draw("T", mine.lives, onRightSide: mine.IsMage);
+                }
+                else
+                {
+                    if (warrior && warrior.Down && warrior.lives > 0)
+                        BattleRevivePromptUI.Draw("T", warrior.lives, onRightSide: false);
+                    else if (mage && mage.Down && mage.lives > 0)
+                        BattleRevivePromptUI.Draw("T", mage.lives, onRightSide: true);
+                }
+            }
+
+            // 7. Heroic Victory & Level 2 -> Level 3 Transition Banner
             if (arena.phase == ArenaPhase.Victory)
             {
                 System.Action continueNow = !isOnline
@@ -163,20 +183,12 @@ namespace Kingdoms.Survival
                 BattleLevelTransitionUI.DrawLevelTransition(
                     completedLevelNumber: 2,
                     title: "¡NIVEL 2 COMPLETADO!",
-                    subtitle: "¡Jefe Gigante derrotado y Plaza liberada!\n¡Animal Ágil y Valkiria despegan hacia la Fortaleza Aérea Sci-Fi!",
+                    subtitle: "¡Jefe Gigante derrotado y Plaza liberada!\n¡Kethra y Valkiria despegan hacia la Fortaleza Aérea Sci-Fi!",
                     countdownSeconds: arena.countdown,
                     totalCountdownSeconds: SurvivalArena.VictoryAdvanceSeconds,
                     isOnline: isOnline,
                     onContinueNow: continueNow,
                     primaryBtnLabel: "IR AL NIVEL 3 AHORA →");
-            }
-
-            // 7. Clean status notice only when active (bottom controls strip removed)
-            if (!string.IsNullOrEmpty(arena.notice))
-            {
-                Rect noticeBox = new Rect(190f, 672f, 900f, 30f);
-                GUI.Box(noticeBox, "", VillageFantasyHUD.SubPlateStyle);
-                GUI.Label(new Rect(noticeBox.x + 14f, noticeBox.y + 4f, noticeBox.width - 28f, 22f), arena.notice, VillageFantasyHUD.NoticeStyle);
             }
 
             GUI.matrix = previous;

@@ -10,10 +10,11 @@ namespace Kingdoms.ShootEmUp
 
         public bool IsAnimal => archetype == HeroArchetype.AgileAnimal;
         public bool IsValkyrie => archetype == HeroArchetype.Valkyrie;
-        public string DisplayName => IsValkyrie ? "Valkiria" : "Animal Ágil";
+        public string DisplayName => IsValkyrie ? "Valkiria" : "Kethra";
 
         public int health = 100;
         public int armor = 0;
+        public int lives = 3;
 
         // Character 3 (Animal Ágil) double jump & charged piercing shot; Character 4 (Valkiria) 2s limited flight
         public float ChargeProgress { get; private set; }
@@ -91,6 +92,7 @@ namespace Kingdoms.ShootEmUp
             archetype = id == 0 ? HeroArchetype.AgileAnimal : HeroArchetype.Valkyrie;
             health = mgr.config.maxHealth;
             armor = 0;
+            lives = mgr.config.initialTeamLives;
             GlideEnergy = mgr.config.valkyrieGlideDuration;
             lastSafeGroundPos = transform.position;
 
@@ -355,13 +357,33 @@ namespace Kingdoms.ShootEmUp
                 }
             }
 
-            // Lock Z to 0 lane AND enforce invisible left/right level-edge walls so heroes NEVER walk off-camera into edge voids!
-            float clampedX = Mathf.Clamp(transform.position.x, 1.2f, 835.0f);
-            if (Mathf.Abs(transform.position.z) > 0.005f || Mathf.Abs(clampedX - transform.position.x) > 0.002f)
+            // Lock Z to 0 lane AND enforce invisible left/right/ceiling walls so heroes NEVER backtrack after Flight
+            // or double-jump onto the Chamber/Bridge ceiling!
+            float minFootX = 1.2f;
+            if (manager && manager.Mode == LevelMode.OnFoot)
+            {
+                if (manager.CheckpointPos.x >= 620f && transform.position.x >= 633.2f)
+                    minFootX = 634.0f;
+                else if (manager.CheckpointPos.x >= 220f && transform.position.x >= 226.4f)
+                    minFootX = 227.0f;
+            }
+            float clampedX = Mathf.Clamp(transform.position.x, minFootX, 835.0f);
+            float clampedY = transform.position.y;
+            if (clampedX >= 224f && clampedX <= 320f && clampedY > 9.35f)
+            {
+                clampedY = 9.35f;
+                if (verticalVel > 0f) verticalVel = 0f;
+            }
+            else if (clampedX >= 632f && clampedX <= 716f && clampedY > 9.25f)
+            {
+                clampedY = 9.25f;
+                if (verticalVel > 0f) verticalVel = 0f;
+            }
+            if (Mathf.Abs(transform.position.z) > 0.005f || Mathf.Abs(clampedX - transform.position.x) > 0.002f || Mathf.Abs(clampedY - transform.position.y) > 0.002f)
             {
                 bool wasEnabled = controller.enabled;
                 controller.enabled = false;
-                transform.position = new Vector3(clampedX, transform.position.y, 0f);
+                transform.position = new Vector3(clampedX, clampedY, 0f);
                 controller.enabled = wasEnabled;
             }
 
@@ -508,23 +530,43 @@ namespace Kingdoms.ShootEmUp
             Facing = Mathf.Cos(AimAngleDeg * Mathf.Deg2Rad) >= -0.05f ? 1f : -1f;
 
             float speedMul = IsAnimal ? 1.15f : 1.08f;
-            Vector3 desired = transform.position
-                + new Vector3(manager.config.scrollSpeed * dt, 0f, 0f)
-                + new Vector3(moveInput.x, moveInput.y, 0f) * (manager.config.flightMoveSpeed * speedMul * dt);
+            float moveSpd = manager.config.flightMoveSpeed * speedMul;
 
-            desired = manager.ClampToFlightViewport(desired);
-            Vector3 delta = desired - transform.position;
-            controller.Move(delta);
+            float minX = manager.ScrollX - manager.config.viewportHalfWidth + 1.0f;
+            float maxX = manager.ScrollX + manager.config.viewportHalfWidth - 1.2f;
+            float minY = manager.FlightBaseY - manager.config.viewportHalfHeight + 0.8f;
+            float maxY = manager.FlightBaseY + manager.config.viewportHalfHeight - 0.8f;
 
-            Vector3 clamped = manager.ClampToFlightViewport(transform.position);
-            if ((clamped - transform.position).sqrMagnitude > 0.0001f)
+            // 1. Solid swept movement in two axes (Y then X) so heroes collide cleanly with ALL top arches & bottom towers
+            //    and NEVER teleport/clip inside obstacles!
+            float targetY = Mathf.Clamp(transform.position.y + moveInput.y * moveSpd * dt, minY, maxY);
+            float stepY = targetY - transform.position.y;
+            if (Mathf.Abs(stepY) > 0.0001f)
+                controller.Move(new Vector3(0f, stepY, 0f));
+
+            float rawTargetX = transform.position.x + (manager.config.scrollSpeed + moveInput.x * moveSpd) * dt;
+            float targetX = Mathf.Min(rawTargetX, maxX);
+            float stepX = targetX - transform.position.x;
+            if (Mathf.Abs(stepX) > 0.0001f)
+                controller.Move(new Vector3(stepX, 0f, 0f));
+
+            // Keep Z locked strictly on the z=0 plane using physics-safe motion (never teleporting through X/Y walls!)
+            if (Mathf.Abs(transform.position.z) > 0.01f)
+                controller.Move(new Vector3(0f, 0f, -transform.position.z));
+
+            // 2. If scrolling camera left edge catches up while blocked by a wall: push cleanly with physics;
+            //    if the wall carries/pins the hero past the left screen edge, CRUSH DEATH immediately!
+            if (transform.position.x < minX)
             {
-                controller.enabled = false;
-                transform.position = clamped;
-                controller.enabled = true;
+                controller.Move(new Vector3(minX - transform.position.x, 0f, 0f));
+                if (transform.position.x < minX - 0.55f)
+                {
+                    HandleFlightWallCrush();
+                    return;
+                }
             }
 
-            MoveSpeed = moveInput.magnitude * manager.config.flightMoveSpeed * speedMul;
+            MoveSpeed = moveInput.magnitude * moveSpd;
 
             if (IsAnimal)
             {
@@ -756,6 +798,18 @@ namespace Kingdoms.ShootEmUp
             }
         }
 
+        void HandleFlightWallCrush()
+        {
+            if (IsDown) return;
+            BattleSoundManager.Play(BattleSfx.ExplosionBomb, 0.90f);
+            armor = 0;
+            health = 0;
+            lastHitAt = Time.time;
+            EnterDownState();
+            if (manager)
+                manager.SetNotice($"¡{DisplayName} fue aplastado por un muro! (Pulsa T para revivir)", 3.2f);
+        }
+
         void EnterDownState()
         {
             MoveSpeed = 0f;
@@ -854,7 +908,7 @@ namespace Kingdoms.ShootEmUp
         }
 
         // Apply replicated snapshot cleanly on Photon Fusion remote client
-        public void ApplyRemoteState(Vector3 pos, float facing, float aimDeg, int hp, int arm, float speed,
+        public void ApplyRemoteState(Vector3 pos, float facing, float aimDeg, int hp, int arm, int netLives, float speed,
             float glide, float charge, int atkSerial, float atkAge, float recovery,
             bool flying, bool climbing, bool crouching, bool gliding, bool airborne, bool charged)
         {
@@ -867,6 +921,7 @@ namespace Kingdoms.ShootEmUp
             AimAngleDeg = aimDeg;
             health = hp;
             armor = arm;
+            lives = netLives;
             MoveSpeed = speed;
             GlideEnergy = glide;
             ChargeProgress = charge;

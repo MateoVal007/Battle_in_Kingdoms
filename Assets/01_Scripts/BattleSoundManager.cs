@@ -52,7 +52,7 @@ public sealed class BattleSoundManager : MonoBehaviour
     bool[] poolAssigned;
     int poolIndex;
     AudioSource musicSource;
-    AudioClip level1Music, level2Music, level3Music;
+    AudioClip menuMusic, level1Music, level2Music, level3Music;
     float baseMusicVolume = 0.42f;
 
     readonly Dictionary<BattleSfx, AudioClip> clips = new Dictionary<BattleSfx, AudioClip>();
@@ -131,6 +131,7 @@ public sealed class BattleSoundManager : MonoBehaviour
                 foreach (var e in bank.entries)
                     if (e.clip) clips[e.id] = e.clip;
             }
+            menuMusic   = bank.menuMusic;
             level1Music = bank.level1Music;
             level2Music = bank.level2Music;
             level3Music = bank.level3Music;
@@ -140,7 +141,7 @@ public sealed class BattleSoundManager : MonoBehaviour
     void ApplyMusicForScene(string sceneName)
     {
         if (!musicSource) return;
-        if (!level1Music && !level2Music && !level3Music) LoadClips();
+        if (!menuMusic && !level1Music && !level2Music && !level3Music) LoadClips();
 
         AudioClip desired = null;
         float vol = 0.42f;
@@ -164,8 +165,8 @@ public sealed class BattleSoundManager : MonoBehaviour
         }
         else if (n.IndexOf("Menu", System.StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            desired = level1Music;
-            vol = 0.28f;
+            desired = menuMusic ? menuMusic : level1Music;
+            vol = 0.36f;
         }
 
         baseMusicVolume = vol;

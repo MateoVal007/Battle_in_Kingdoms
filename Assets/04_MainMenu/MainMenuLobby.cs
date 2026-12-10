@@ -355,18 +355,6 @@ namespace Kingdoms.Menu
             await TransitionToGameScene(isOnline: true);
         }
 
-        public async void LaunchSoloLocal(BattleLevelId level, int heroSlot)
-        {
-            if (Busy || launching) return;
-            launching = true;
-            BattleMatchConfig.LaunchedFromMenu = true;
-            BattleMatchConfig.IsOnline = false;
-            BattleMatchConfig.IsHost = true;
-            BattleMatchConfig.SelectedLevel = level;
-            BattleMatchConfig.HostHeroSlot = Mathf.Clamp(heroSlot, 0, 1);
-            await TransitionToGameScene(isOnline: false);
-        }
-
         public async void LeaveRoomOrLobby()
         {
             if (Busy) return;

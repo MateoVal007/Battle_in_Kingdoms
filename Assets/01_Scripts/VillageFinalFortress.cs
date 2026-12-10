@@ -18,6 +18,8 @@ public sealed class VillageFinalFortress : MonoBehaviour
     public int GateHealth { get; private set; } = MaxGateHealth;
     public bool GateDestroyed => GateHealth <= 0;
     public bool SiegeActivated { get; private set; }
+    public int SpawnedWave => spawnedWave;
+    public IReadOnlyList<VillageEnemy> SiegeEnemies => siegeEnemies;
 
     VillageGame game;
     Transform gateDoorVisual;
@@ -159,7 +161,8 @@ public sealed class VillageFinalFortress : MonoBehaviour
             visual.transform.localScale = Vector3.one;
 
             // Invisible solid gameplay colliders aligned to the real Fortress battlements, roof & rear stone wall
-            CreateInvisibleCollider("Col Almena Superior", new Vector3(4.2f, 4.35f, 0f), new Vector3(7.6f, 0.55f, 3.2f));
+            // Upper battlement top = y 5.75 (archer center y=6.75 -> requires jump-attack from assault rock top y=3.49!)
+            CreateInvisibleCollider("Col Almena Superior", new Vector3(4.2f, 5.48f, 0f), new Vector3(7.6f, 0.54f, 3.2f));
             CreateInvisibleCollider("Col Muro Trasero",   new Vector3(11.35f, 4.6f, 0f), new Vector3(1.2f, 9.2f, 4.0f));
             // Elevated rock assault ledge in front of the fortress (y=3.15 -> above solo jump so Warrior + Mage use cooperative [G] lift!)
             CreateSolidBlock("Saliente Roca Asalto", new Vector3(-2.75f, 3.15f, 0f), new Vector3(2.4f, 0.68f, 2.2f), rockMat, true);
@@ -167,9 +170,9 @@ public sealed class VillageFinalFortress : MonoBehaviour
         else
         {
             // Fallback cutaway rock fortress if prefab has not been generated yet
-            CreateSolidBlock("Almena Frontal Plataforma", new Vector3(1.55f, 4.36f, 0.15f), new Vector3(3.2f, 0.62f, 3.2f), rockMat, true);
+            CreateSolidBlock("Almena Frontal Plataforma", new Vector3(1.55f, 5.48f, 0.15f), new Vector3(3.2f, 0.54f, 3.2f), rockMat, true);
             CreateSolidBlock("Saliente Roca Asalto", new Vector3(-2.95f, 3.15f, 0f), new Vector3(2.4f, 0.68f, 2.4f), rockMat, true);
-            CreateSolidBlock("Techo Fortaleza", new Vector3(6.8f, 5.25f, 1.35f), new Vector3(9.4f, 0.85f, 3.2f), darkRockMat, true);
+            CreateSolidBlock("Techo Fortaleza", new Vector3(6.8f, 5.85f, 1.35f), new Vector3(9.4f, 0.85f, 3.2f), darkRockMat, true);
             CreateSolidBlock("Muro Trasero Fortaleza", new Vector3(11.3f, 2.75f, 0.85f), new Vector3(1.5f, 5.8f, 3.8f), rockMat, true);
             CreateSolidBlock("Fondo Piedra Fortaleza", new Vector3(5.8f, 2.65f, 2.35f), new Vector3(11.4f, 5.5f, 0.8f), darkRockMat, false);
         }
@@ -272,9 +275,9 @@ public sealed class VillageFinalFortress : MonoBehaviour
         spawnedWave = 1;
         nextWaveEarliestAt = Time.time + 5.5f;
 
-        // 2 Archers perched atop the Fortress battlements firing arrows down!
-        SpawnSiegeEnemy("Arquero Fortaleza 1", new Vector3(GateX + 1.45f, groundY + 5.72f, 0f), ranged: true, goblin: false, hp: 55, dmg: 14);
-        SpawnSiegeEnemy("Arquero Fortaleza 2", new Vector3(GateX + 4.35f, groundY + 5.72f, 0f), ranged: true, goblin: false, hp: 55, dmg: 14);
+        // 2 Archers perched higher atop the Fortress front battlements (top y=5.75 -> requires jumping to strike!)
+        SpawnSiegeEnemy("Arquero Fortaleza 1", new Vector3(GateX + 0.65f, groundY + 6.95f, 0f), ranged: true, goblin: false, hp: 55, dmg: 14);
+        SpawnSiegeEnemy("Arquero Fortaleza 2", new Vector3(GateX + 2.85f, groundY + 6.95f, 0f), ranged: true, goblin: false, hp: 55, dmg: 14);
 
         // Wave 1: 3 defenders charging straight OUT from the fortress gate!
         SpawnSiegeEnemy("Defensor Fortaleza 1", new Vector3(GateX - 1.5f, groundY + 1.15f, 0f), ranged: false, goblin: false, hp: 65, dmg: 14);
@@ -323,6 +326,7 @@ public sealed class VillageFinalFortress : MonoBehaviour
         go.transform.position = pos;
         var e = go.AddComponent<VillageEnemy>();
         e.isSiegeSpawned = true;
+        e.fortressArcher = ranged;
         e.ranged = ranged;
         e.goblin = goblin;
         e.health = hp;
@@ -332,11 +336,17 @@ public sealed class VillageFinalFortress : MonoBehaviour
         e.patrolRadius = ranged ? 0.5f : 6.0f;
         e.moveSpeed = goblin ? 3.2f : 2.6f;
         e.cooldown = ranged ? 1.55f : 1.20f;
+        if (!VillageOnline.CanSimulate)
+        {
+            var cc = go.GetComponent<CharacterController>();
+            if (cc) cc.enabled = false;
+        }
         siegeEnemies.Add(e);
     }
 
     public bool TryHitGate(int damage, Vector3 hitPoint)
     {
+        if (!VillageOnline.CanSimulate) return false;
         if (GateDestroyed || damage <= 0) return false;
         GateHealth = Mathf.Max(0, GateHealth - damage);
         shakeUntil = Time.time + 0.18f;
@@ -359,6 +369,66 @@ public sealed class VillageFinalFortress : MonoBehaviour
                 gateDoorVisual.localRotation = Quaternion.Euler(0f, 0f, -dmgFrac * 6.5f);
         }
         return true;
+    }
+
+    public void ApplyNetworkState(int netGateHealth, bool netSiegeActivated, int netSpawnedWave)
+    {
+        if (VillageOnline.CanSimulate) return;
+
+        // Mirror siege waves deterministically so SiegeEnemies[] indices match Host 1:1!
+        if (netSiegeActivated && !SiegeActivated)
+            ActivateSiege();
+        if (netSpawnedWave >= 2 && spawnedWave < 2)
+            SpawnReinforcementWave(2);
+        if (netSpawnedWave >= 3 && spawnedWave < 3)
+            SpawnReinforcementWave(3);
+
+        // If gate was reset on Host (e.g., team wipe restart), restore gate cleanly
+        if (netGateHealth > GateHealth && netGateHealth >= MaxGateHealth)
+        {
+            GateHealth = MaxGateHealth;
+            lagHp = MaxGateHealth;
+            if (gateBlocker) gateBlocker.enabled = true;
+            if (gateDoorVisual)
+            {
+                gateDoorVisual.gameObject.SetActive(true);
+                gateDoorVisual.localPosition = gateRestLocalPos;
+                gateDoorVisual.localRotation = Quaternion.identity;
+            }
+            return;
+        }
+
+        if (netGateHealth < GateHealth)
+        {
+            bool justDestroyed = GateHealth > 0 && netGateHealth <= 0;
+            GateHealth = Mathf.Max(0, netGateHealth);
+            shakeUntil = Time.time + 0.18f;
+            flashUntil = Time.time + 0.11f;
+            Vector3 hitPt = gateDoorVisual ? gateDoorVisual.position : transform.position + new Vector3(0.45f, 1.8f, 0f);
+            SpawnDebris(hitPt, justDestroyed ? 16 : 4);
+
+            if (justDestroyed)
+            {
+                BattleSoundManager.Play(BattleSfx.DoorDestroyFortress, 1.0f);
+                BattleSoundManager.Play(BattleSfx.ExplosionBomb, 0.78f);
+                if (gateBlocker) gateBlocker.enabled = false;
+                if (gateDoorVisual) gateDoorVisual.gameObject.SetActive(false);
+            }
+            else if (gateDoorVisual)
+            {
+                float dmgFrac = 1f - (float)GateHealth / MaxGateHealth;
+                gateDoorVisual.localRotation = Quaternion.Euler(0f, 0f, -dmgFrac * 6.5f);
+            }
+        }
+        else
+        {
+            GateHealth = Mathf.Clamp(netGateHealth, 0, MaxGateHealth);
+            if (GateDestroyed)
+            {
+                if (gateBlocker) gateBlocker.enabled = false;
+                if (gateDoorVisual) gateDoorVisual.gameObject.SetActive(false);
+            }
+        }
     }
 
     public bool IsInMeleeRange(Vector3 heroPos, float facing, float range)
@@ -428,22 +498,26 @@ public sealed class VillageFinalFortress : MonoBehaviour
         if (!GateDestroyed)
             IgnoreGateForAllEnemies();
 
-        if (!SiegeActivated)
+        // Only authoritative Host (or local singleplayer) spawns fortress waves! Online Clients mirror via VillageNetworkWorld!
+        if (VillageOnline.CanSimulate)
         {
-            float maxX = -999f;
-            if (game.warrior && !game.warrior.IsDown) maxX = Mathf.Max(maxX, game.warrior.transform.position.x);
-            if (game.mage && !game.mage.IsDown) maxX = Mathf.Max(maxX, game.mage.transform.position.x);
-            if (maxX >= TriggerX)
-                ActivateSiege();
-        }
-        else if (!GateDestroyed && Time.time >= nextWaveEarliestAt)
-        {
-            int aliveMelee = CountAliveMeleeSiegeEnemies();
-            float hpFrac = (float)GateHealth / MaxGateHealth;
-            if (spawnedWave == 1 && (aliveMelee <= 1 || hpFrac <= 0.70f))
-                SpawnReinforcementWave(2);
-            else if (spawnedWave == 2 && (aliveMelee <= 1 || hpFrac <= 0.35f))
-                SpawnReinforcementWave(3);
+            if (!SiegeActivated)
+            {
+                float maxX = -999f;
+                if (game.warrior && !game.warrior.IsDown) maxX = Mathf.Max(maxX, game.warrior.transform.position.x);
+                if (game.mage && !game.mage.IsDown) maxX = Mathf.Max(maxX, game.mage.transform.position.x);
+                if (maxX >= TriggerX)
+                    ActivateSiege();
+            }
+            else if (!GateDestroyed && Time.time >= nextWaveEarliestAt)
+            {
+                int aliveMelee = CountAliveMeleeSiegeEnemies();
+                float hpFrac = (float)GateHealth / MaxGateHealth;
+                if (spawnedWave == 1 && (aliveMelee <= 1 || hpFrac <= 0.70f))
+                    SpawnReinforcementWave(2);
+                else if (spawnedWave == 2 && (aliveMelee <= 1 || hpFrac <= 0.35f))
+                    SpawnReinforcementWave(3);
+            }
         }
 
         if (gateDoorVisual && !GateDestroyed)

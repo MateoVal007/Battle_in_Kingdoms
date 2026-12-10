@@ -325,7 +325,7 @@ namespace Kingdoms.Menu
                 string roomLabel = BattleMatchConfig.IsPublicRoom ? "Sala Pública" : $"Sala {room}";
                 string sub = online
                     ? $"Online · {roomLabel} · Jugadores: {players}/2"
-                    : "Partida local · Juego en pausa";
+                    : "Juego en pausa";
                 GUI.Label(new Rect(x, y, w, 24f), sub, infoCenter);
                 y += 34f;
 

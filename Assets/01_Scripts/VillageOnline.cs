@@ -19,6 +19,23 @@ public class VillageOnline : MonoBehaviour, INetworkRunnerCallbacks
     public NetworkRunner runner;
     public bool Connected => runner && runner.IsRunning;
     public bool IsHost => Connected && runner.IsServer;
+    public int LocalHeroIndex
+    {
+        get
+        {
+            if (world && world.Object && world.Object.IsValid && runner)
+            {
+                if (world.WarriorPlayer == runner.LocalPlayer) return 0;
+                if (world.MagePlayer == runner.LocalPlayer) return 1;
+                int hs = Mathf.Clamp(world.HostHeroSlot, 0, 1);
+                return IsHost ? hs : (1 - hs);
+            }
+            if (BattleMatchConfig.LaunchedFromMenu)
+                return Mathf.Clamp(BattleMatchConfig.LocalHeroSlot, 0, 1);
+            return IsHost ? 0 : 1;
+        }
+    }
+    public bool IsLocalWarrior => LocalHeroIndex == 0;
     public int PlayerCount
     {
         get
@@ -101,8 +118,8 @@ public class VillageOnline : MonoBehaviour, INetworkRunnerCallbacks
         var k = Keyboard.current; if (k == null || !Connected) return;
         if (BattlePauseMenu.IsPaused || VillageIntroDialogue.IsActive) return;
         var m = Mouse.current;
-        bool shielding = IsHost && k.lKey.isPressed;
-        jumpPending |= k.spaceKey.wasPressedThisFrame || (!shielding && (k.wKey.wasPressedThisFrame || k.upArrowKey.wasPressedThisFrame));
+        bool shielding = IsLocalWarrior && (k.lKey.isPressed || (m != null && m.rightButton.isPressed));
+        jumpPending |= k.spaceKey.wasPressedThisFrame || (!shielding && k.wKey.wasPressedThisFrame);
         attackPending |= k.fKey.wasPressedThisFrame || k.kKey.wasPressedThisFrame || (m != null && m.leftButton.wasPressedThisFrame);
         previousPending |= k.qKey.wasPressedThisFrame; nextPending |= k.eKey.wasPressedThisFrame; usePending |= k.rKey.wasPressedThisFrame; lifePending |= k.tKey.wasPressedThisFrame;
         if (PlayerCount == 2 && Application.isFocused && k.gKey.wasPressedThisFrame) liftPress++;
@@ -135,8 +152,10 @@ public class VillageOnline : MonoBehaviour, INetworkRunnerCallbacks
                 IsOpen = true
             });
             ok = result.Ok;
+            string myRoleName = IsLocalWarrior ? "Guerrero" : "Mago";
+            string otherRoleName = IsLocalWarrior ? "mago" : "guerrero";
             status = result.Ok
-                ? (host ? "Guerrero · esperando al mago" : "Mago · conectado")
+                ? (host ? $"{myRoleName} · esperando al {otherRoleName}" : $"{myRoleName} · conectado")
                 : "No se pudo conectar: " + result.ShutdownReason;
             if (!result.Ok) { if (runner) Destroy(runner.gameObject); runner = null; }
         }
@@ -182,15 +201,15 @@ public class VillageOnline : MonoBehaviour, INetworkRunnerCallbacks
         }
         else if (k != null && Application.isFocused && !BattlePauseMenu.IsPaused)
         {
-            data.Move = (k.dKey.isPressed || k.rightArrowKey.isPressed ? 1 : 0) - (k.aKey.isPressed || k.leftArrowKey.isPressed ? 1 : 0);
-            bool shielding = IsHost && k.lKey.isPressed;
-            data.LiftY = (k.wKey.isPressed || k.upArrowKey.isPressed ? 1 : 0) - (k.sKey.isPressed || k.downArrowKey.isPressed ? 1 : 0);
-            data.LiftPress = liftPress;
+            data.Move = (k.dKey.isPressed ? 1 : 0) - (k.aKey.isPressed ? 1 : 0);
             var m = Mouse.current;
+            bool shielding = IsLocalWarrior && (k.lKey.isPressed || (m != null && m.rightButton.isPressed));
+            data.LiftY = (k.wKey.isPressed ? 1 : 0) - (k.sKey.isPressed ? 1 : 0);
+            data.LiftPress = liftPress;
             bool mouseAttack = m != null && m.leftButton.isPressed;
-            data.Buttons.Set(0, jumpPending || k.spaceKey.isPressed || (!shielding && (k.wKey.isPressed || k.upArrowKey.isPressed)));
+            data.Buttons.Set(0, jumpPending || k.spaceKey.isPressed || (!shielding && k.wKey.isPressed));
             data.Buttons.Set(1, attackPending || k.fKey.isPressed || k.kKey.isPressed || mouseAttack); data.Buttons.Set(2, shielding);
-            data.Buttons.Set(3, k.sKey.isPressed || k.downArrowKey.isPressed); data.Buttons.Set(4, k.wKey.isPressed || k.upArrowKey.isPressed);
+            data.Buttons.Set(3, k.sKey.isPressed); data.Buttons.Set(4, k.wKey.isPressed);
             data.Buttons.Set(5, previousPending || k.qKey.isPressed); data.Buttons.Set(6, nextPending || k.eKey.isPressed); data.Buttons.Set(7, usePending || k.rKey.isPressed); data.Buttons.Set(8, lifePending || k.tKey.isPressed);
             data.Buttons.Set(9, k.leftShiftKey.isPressed || k.rightShiftKey.isPressed);
         }

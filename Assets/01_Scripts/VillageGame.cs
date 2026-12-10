@@ -51,30 +51,168 @@ public class VillageGame : MonoBehaviour
             active = Mathf.Clamp(BattleMatchConfig.LocalHeroSlot, 0, 1);
         EnsureFinishPortal();
         FinalFortress = VillageFinalFortress.Ensure(this);
-        FixFallenMountains();
+        ReplaceLevelMountains();
+        EnsureCaveRoofBlockers();
         VillageIntroDialogue.TryStart(this);
     }
 
-    static void FixFallenMountains()
+    void EnsureCaveRoofBlockers()
     {
-        // Blender-exported Mountain1/2/3 stand upright when local +Z points along world +Y (-90° X).
-        // If a scene override wiped X=-90° back to 0°, stand the fallen mountain upright cleanly!
+        if (GameObject.Find("BloqueoTechoCueva")) return;
+
+        // Replace flat "Techo de la sala" slabs in the cave section (x ≈ 167..193) with rocky cave ceiling formations
+        // AND tall solid collider walls extending upward so players CANNOT stand on or bypass over the cave roof!
+        var root = new GameObject("BloqueoTechoCueva").transform;
+
+        Material caveRockMat = null;
+        foreach (var r in FindObjectsByType<Renderer>(FindObjectsInactive.Exclude))
+        {
+            if (!r || !r.sharedMaterial) continue;
+            string n = r.gameObject.name;
+            if (n.IndexOf("Cave", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Roca", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Rock", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                caveRockMat = r.sharedMaterial;
+                break;
+            }
+        }
+        if (!caveRockMat)
+        {
+            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            caveRockMat = new Material(sh);
+            caveRockMat.SetColor("_BaseColor", new Color(0.24f, 0.22f, 0.21f));
+            caveRockMat.SetFloat("_Smoothness", 0.14f);
+        }
+
+        // Convert every "Techo de la sala" box into a tall upward-solid blocker (no walkable roof top!) and hide the flat slab visual
+        foreach (var go in FindObjectsByType<Transform>(FindObjectsInactive.Exclude))
+        {
+            if (!go || !string.Equals(go.name, "Techo de la sala", System.StringComparison.OrdinalIgnoreCase)) continue;
+            var mr = go.GetComponent<MeshRenderer>();
+            if (mr) mr.enabled = false;
+
+            // Keep original bottom face of the ceiling while extending solid collision 16m upward so nobody can land on top!
+            Vector3 p = go.position;
+            Vector3 s = go.lossyScale;
+            float bottomY = p.y - s.y * 0.5f;
+            var blocker = new GameObject("MuroTechoCueva");
+            blocker.transform.SetParent(root, false);
+            blocker.transform.position = new Vector3(p.x, bottomY + 8.5f, 0f);
+            var bc = blocker.AddComponent<BoxCollider>();
+            bc.size = new Vector3(Mathf.Max(2f, s.x + 0.6f), 17.0f, 4.2f);
+        }
+
+        // Also seal the full cave top span (x = 166.5..193.2) above y = 10.2 with a continuous impassable upper wall
+        var fullWall = new GameObject("MuroSuperiorCuevaContinuo");
+        fullWall.transform.SetParent(root, false);
+        fullWall.transform.position = new Vector3(179.85f, 18.2f, 0f);
+        var fullCol = fullWall.AddComponent<BoxCollider>();
+        fullCol.size = new Vector3(27.2f, 16.0f, 4.2f);
+
+        // Decorate the overhead cave ceiling with jagged cave boulders & hanging rock stalactites (pure cave look, zero flat roof!)
+        var mtnPrefab = Resources.Load<GameObject>("MountainNewVisual");
+        (float x, float bottomY, float w, float h)[] clusters =
+        {
+            (168.5f, 9.25f, 4.2f, 3.6f),
+            (172.6f, 9.25f, 4.6f, 4.0f),
+            (176.2f, 9.10f, 3.8f, 3.8f),
+            (179.4f, 6.75f, 5.2f, 4.5f),
+            (183.6f, 10.15f, 4.6f, 4.2f),
+            (187.8f, 10.15f, 4.8f, 4.4f),
+            (191.6f, 10.15f, 4.2f, 3.9f),
+        };
+        for (int i = 0; i < clusters.Length; i++)
+        {
+            var c = clusters[i];
+            if (mtnPrefab)
+            {
+                // Inverted rocky formation hanging down from the upper cave arch (organic jagged rock ceiling!)
+                var rock = Instantiate(mtnPrefab, root);
+                rock.name = $"RocaTechoCueva_{i + 1}";
+                rock.transform.position = new Vector3(c.x, c.bottomY + c.h, 0.45f);
+                rock.transform.rotation = Quaternion.Euler(180f, i * 37f, 0f);
+                rock.transform.localScale = new Vector3(c.w * 0.65f, c.h, 1.45f);
+            }
+            else
+            {
+                var rock = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                rock.name = $"RocaTechoCueva_{i + 1}";
+                Destroy(rock.GetComponent<Collider>());
+                rock.transform.SetParent(root, false);
+                rock.transform.position = new Vector3(c.x, c.bottomY + c.h * 0.5f, 0.35f);
+                rock.transform.rotation = Quaternion.Euler(0f, 0f, (i % 2 == 0 ? 7f : -7f));
+                rock.transform.localScale = new Vector3(c.w, c.h, 3.2f);
+                rock.GetComponent<Renderer>().sharedMaterial = caveRockMat;
+            }
+
+            // Hanging rock stalactite teeth along the underside of the cave arch
+            for (int j = -1; j <= 1; j++)
+            {
+                var stal = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                stal.name = $"EstalactitaCueva_{i}_{j + 1}";
+                Destroy(stal.GetComponent<Collider>());
+                stal.transform.SetParent(root, false);
+                float sx = c.x + j * (c.w * 0.28f);
+                float sh = 0.42f + ((i + j + 4) % 3) * 0.18f;
+                stal.transform.position = new Vector3(sx, c.bottomY - sh * 0.35f, 0.9f + (j == 0 ? -0.35f : 0.25f));
+                stal.transform.rotation = Quaternion.Euler(0f, 0f, j * 8f);
+                stal.transform.localScale = new Vector3(0.45f, sh, 0.45f);
+                stal.GetComponent<Renderer>().sharedMaterial = caveRockMat;
+            }
+        }
+    }
+
+    void ReplaceLevelMountains()
+    {
+        var newMountainPrefab = Resources.Load<GameObject>("MountainNewVisual");
+
+        // Hide/remove ALL legacy Mountain1/2/3/Peñasco visual meshes in Level 1 so ONLY the clean new Mountain.glb appears!
         foreach (var mf in FindObjectsByType<MeshFilter>(FindObjectsInactive.Exclude))
         {
             if (!mf || !mf.sharedMesh) continue;
             string n = mf.gameObject.name;
             string mn = mf.sharedMesh.name;
-            bool isMountain = n.StartsWith("Mountain", System.StringComparison.OrdinalIgnoreCase)
-                           || mn.StartsWith("Mountain", System.StringComparison.OrdinalIgnoreCase);
-            if (!isMountain) continue;
+            bool isOldMountain = n.StartsWith("Mountain1", System.StringComparison.OrdinalIgnoreCase)
+                              || n.StartsWith("Mountain2", System.StringComparison.OrdinalIgnoreCase)
+                              || n.StartsWith("Mountain3", System.StringComparison.OrdinalIgnoreCase)
+                              || mn.StartsWith("Mountain1", System.StringComparison.OrdinalIgnoreCase)
+                              || mn.StartsWith("Mountain2", System.StringComparison.OrdinalIgnoreCase)
+                              || mn.StartsWith("Mountain3", System.StringComparison.OrdinalIgnoreCase);
+            if (!isOldMountain) continue;
 
-            var t = mf.transform;
-            if (Mathf.Abs(Vector3.Dot(t.forward, Vector3.up)) < 0.5f && Mathf.Abs(Vector3.Dot(t.up, Vector3.up)) > 0.65f)
+            if (newMountainPrefab)
             {
-                float yaw = t.localEulerAngles.y;
-                t.localRotation = Quaternion.Euler(-90f, yaw, 0f);
+                // Disable only visual renderers so any invisible gameplay colliders (if any) are never broken!
+                foreach (var r in mf.GetComponentsInChildren<Renderer>(true))
+                    r.enabled = false;
+            }
+            else
+            {
+                var t = mf.transform;
+                if (Mathf.Abs(Vector3.Dot(t.forward, Vector3.up)) < 0.5f && Mathf.Abs(Vector3.Dot(t.up, Vector3.up)) > 0.65f)
+                    t.localRotation = Quaternion.Euler(-90f, t.localEulerAngles.y, 0f);
             }
         }
+
+        if (!newMountainPrefab || GameObject.Find("MontanasNivel1_Nuevas")) return;
+
+        // Place the new upright Mountain.glb (base Y=0, summit Y=1, W=1.69, D=1.85) cleanly behind both archer posts
+        // with frontmost base at z >= 1.14 (never encroaching on the z=0 gameplay lane) and natural unstretched proportions!
+        var holder = new GameObject("MontanasNivel1_Nuevas");
+        SpawnMountainAt(newMountainPrefab, holder.transform, "Montana Arquero Huerto",
+            new Vector3(43.0f, -0.35f, 5.4f), new Vector3(6.6f, 6.5f, 4.6f), 0f);
+        SpawnMountainAt(newMountainPrefab, holder.transform, "Montana Arquero Penasco",
+            new Vector3(159.0f, -0.35f, 6.0f), new Vector3(7.4f, 7.4f, 5.2f), 12f);
+    }
+
+    static void SpawnMountainAt(GameObject prefab, Transform parent, string label, Vector3 pos, Vector3 scale, float yawDeg)
+    {
+        var inst = Instantiate(prefab, parent);
+        inst.name = label;
+        inst.transform.position = pos;
+        inst.transform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
+        inst.transform.localScale = scale;
     }
 
     void EnsureFinishPortal()
@@ -187,7 +325,7 @@ public class VillageGame : MonoBehaviour
     void Update()
     {
         var keyboard = Keyboard.current;
-        if(keyboard!=null&&keyboard.f1Key.wasPressedThisFrame)reviewPanel=!reviewPanel;
+        if(Debug.isDebugBuild&&keyboard!=null&&keyboard.f1Key.wasPressedThisFrame)reviewPanel=!reviewPanel;
         if (keyboard != null && !VillageOnline.Instance)
         {
             if (keyboard.tabKey.wasPressedThisFrame) SwitchLocalHero();
@@ -200,7 +338,7 @@ public class VillageGame : MonoBehaviour
             bool mPress = skill && (active == 1 || (!Lift.Carrying && Lift.Requester == 1));
             Lift.Tick(Time.deltaTime, wPress, mPress, aim);
         }
-        if(VillageOnline.Instance && VillageOnline.Instance.Connected)active=VillageOnline.Instance.IsHost?0:1;
+        if(VillageOnline.Instance && VillageOnline.Instance.Connected)active=VillageOnline.Instance.LocalHeroIndex;
         var tracked = ActiveHero;
         if (tracked.IsDown && !BothDown) { active = 1 - active; tracked = ActiveHero; }
         float ahead = tracked.IsDown ? 0 : tracked.Facing * 1.7f;
@@ -239,7 +377,7 @@ public class VillageGame : MonoBehaviour
                 nextLevelRequested = true;
                 string roomCode = VillageOnline.Instance && !string.IsNullOrWhiteSpace(VillageOnline.Instance.RoomName)
                     ? VillageOnline.Instance.RoomName : BattleMatchConfig.RoomCode;
-                BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level2_Survival, isOnline, isHost, roomCode);
+                BattleCampaignFlow.AdvanceToLevel(BattleLevelId.Level2_Survival, isOnline, isHost, roomCode, BattleMatchConfig.HostHeroSlot);
             }
         }
 
@@ -278,17 +416,18 @@ public class VillageGame : MonoBehaviour
                 : (!ActiveHero.IsDown && ActiveHero.transform.position.x > 230.5f);
             if (reachedPortal)
             {
-                int remainingNearExit = CountEnemiesNearExit();
                 if (FinalFortress && !FinalFortress.GateDestroyed)
                 {
                     notice = "¡Destruye la puerta de la fortaleza de rocas para llegar al portal!";
                 }
-                else if (remainingNearExit > 0)
-                {
-                    notice = $"¡Derrota a los {remainingNearExit} enemigo{(remainingNearExit == 1 ? "" : "s")} de la fortaleza para activar el portal al Nivel 2!";
-                }
                 else
                 {
+                    // Reaching the exit portal immediately eliminates any remaining fortress/upper enemies so players are NEVER soft-locked!
+                    foreach (var e in FindObjectsByType<VillageEnemy>(FindObjectsInactive.Exclude))
+                    {
+                        if (e && e.gameObject.activeInHierarchy && e.health > 0 && e.transform.position.x >= 202f)
+                            e.Hit(9999, false);
+                    }
                     completed = true;
                     nextLevelCountdown = 3.5f;
                     notice = "¡NIVEL 1 COMPLETADO! Pasando al Nivel 2 en 4 s...";

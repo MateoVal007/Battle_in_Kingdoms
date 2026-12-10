@@ -7,7 +7,7 @@ using UnityEngine;
 [InitializeOnLoad]
 public static class BattleSoundBankSetup
 {
-    const string AutoKey = "BIK_BattleSoundBank_v6";
+    const string AutoKey = "BIK_BattleSoundBank_v7";
     const string SoundsFolder = "Assets/09_Sounds";
     const string BankPath = "Assets/Resources/BattleSoundBank.asset";
 
@@ -74,12 +74,13 @@ public static class BattleSoundBankSetup
         }
 
         bank.entries = list.ToArray();
+        byName.TryGetValue("MusicMenuP", out bank.menuMusic);
         byName.TryGetValue("Level1Music", out bank.level1Music);
         byName.TryGetValue("Level2Music", out bank.level2Music);
         byName.TryGetValue("Level3Music", out bank.level3Music);
         EditorUtility.SetDirty(bank);
         AssetDatabase.SaveAssets();
-        int musicCount = (bank.level1Music ? 1 : 0) + (bank.level2Music ? 1 : 0) + (bank.level3Music ? 1 : 0);
+        int musicCount = (bank.menuMusic ? 1 : 0) + (bank.level1Music ? 1 : 0) + (bank.level2Music ? 1 : 0) + (bank.level3Music ? 1 : 0);
         Debug.Log($"BATTLE_SOUND_BANK_OK: {list.Count} sonidos y {musicCount} musicas registrados en {BankPath}");
     }
 }

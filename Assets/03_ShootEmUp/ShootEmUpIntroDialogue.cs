@@ -21,16 +21,16 @@ namespace Kingdoms.ShootEmUp
 
         static readonly Line[] IntroScript =
         {
-            new Line { speaker = "ANIMAL ÁGIL", isValkyrie = false, text = "¡Llegamos a la Fortaleza Aérea! El Guerrero y el Mago aseguraron la plaza; ahora nos toca destruir el núcleo desde el cielo." },
+            new Line { speaker = "KETHRA", isValkyrie = false, text = "¡Llegamos a la Fortaleza Aérea! El Guerrero y el Mago aseguraron la plaza; ahora nos toca destruir el núcleo desde el cielo." },
             new Line { speaker = "VALKIRIA",    isValkyrie = true,  text = "Detecto torretas de plasma, drones y una firma térmica gigantesca al final de la fortaleza. Mantén tu arco cargado." },
-            new Line { speaker = "ANIMAL ÁGIL", isValkyrie = false, text = "Recoge los Escudos de Energía azules para absorber impactos sin perder salud, y guarda la Combinada [C] para las oleadas duras." },
+            new Line { speaker = "KETHRA", isValkyrie = false, text = "Recoge los Escudos de Energía azules para absorber impactos sin perder salud, y guarda la Combinada [C] para las oleadas duras." },
             new Line { speaker = "VALKIRIA",    isValkyrie = true,  text = "Mis alas están listas para el vuelo 360°. ¡Avancemos juntos y derribemos esta fortaleza!" }
         };
 
         static readonly Line[] VictoryScript =
         {
             new Line { speaker = "VALKIRIA",    isValkyrie = true,  text = "¡El Dragón Infernal ha caído y el reactor colapsó! Los cielos sobre los reinos vuelven a ser libres." },
-            new Line { speaker = "ANIMAL ÁGIL", isValkyrie = false, text = "¡Lo logramos! Gran equipo, Valkiria. ¡Los reinos están a salvo gracias a los cuatro!" }
+            new Line { speaker = "KETHRA", isValkyrie = false, text = "¡Lo logramos! Gran equipo, Valkiria. ¡Los reinos están a salvo gracias a los cuatro!" }
         };
 
         static ShootEmUpIntroDialogue instance;

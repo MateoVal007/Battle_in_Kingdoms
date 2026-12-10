@@ -135,6 +135,8 @@ MonoBehaviour:
   goblin: 1
   bomber: 0
   bomberAlt: 0
+  isSiegeSpawned: 0
+  fortressArcher: 0
   shieldHealth: 0
   whipArmorHits: 0
   detectionRange: 12

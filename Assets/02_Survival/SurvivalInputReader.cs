@@ -14,7 +14,7 @@ namespace Kingdoms.Survival
         LineRenderer cursor;
         readonly HashSet<KeyCode> guiKeys=new HashSet<KeyCode>();
         readonly float[] actionAt={-10,-10,-10,-10,-10,-10};
-        bool guiLeftHeld;float attackUntil;
+        bool guiLeftHeld,guiRightHeld;float attackUntil;
         public SurvivalInputReader(SurvivalArena owner)
         {
             arena=owner;jump=Button("Salto","<Keyboard>/space");use=Button("Encantamiento","<Keyboard>/r");previous=Button("Libro anterior","<Keyboard>/q");next=Button("Libro siguiente","<Keyboard>/e");life=Button("Vida propia","<Keyboard>/t");change=Button("Cambiar personaje","<Keyboard>/tab");
@@ -45,7 +45,7 @@ namespace Kingdoms.Survival
         public static bool OverHud(Vector2 point)
         {
             Vector2 ui=new Vector2(point.x*1280/Screen.width,(Screen.height-point.y)*720/Screen.height);
-            return ui.y>=610||(ui.y<128&&(ui.x<330||ui.x>950||ui.x>438&&ui.x<842));
+            return ui.y<128&&(ui.x<330||ui.x>950||(ui.x>438&&ui.x<842));
         }
         public static bool Resolve(Camera camera,Vector2 pixel,Vector3 actor,out Vector3 target,out Vector3 aim)
         {
@@ -76,31 +76,38 @@ namespace Kingdoms.Survival
             bool inPlayView = arena.sharedCamera && arena.sharedCamera.GetComponent<Camera>().pixelRect.Contains(pixel) && !OverHud(pixel);
             if(e.type==EventType.MouseDown&&e.button==0&&inPlayView){guiLeftHeld=true;attackUntil=Time.unscaledTime+.12f;}
             if(e.type==EventType.MouseUp&&e.button==0)guiLeftHeld=false;
+            if(e.type==EventType.MouseDown&&e.button==1&&inPlayView)guiRightHeld=true;
+            if(e.type==EventType.MouseUp&&e.button==1)guiRightHeld=false;
             if(arena.sharedCamera && arena.sharedCamera.GetComponent<Camera>().pixelRect.Contains(pixel)){guiPointer=pixel;guiPointerAt=Time.unscaledTime;}
         }
         public SurvivalCommand Read(SurvivalCommand last,Camera camera)
         {
             last.Move=Vector2.zero;last.Attack=false;last.Guard=false;last.HasAim=false;
-            var k=Keyboard.current;var mouse=Mouse.current;if(!CanRead){guiKeys.Clear();guiLeftHeld=false;attackUntil=0;return last;}
+            var k=Keyboard.current;var mouse=Mouse.current;if(!CanRead || SurvivalIntroDialogue.IsActive){guiKeys.Clear();guiLeftHeld=false;guiRightHeld=false;attackUntil=0;return last;}
             if(k!=null)
             {
                 // Native keyboard state is authoritative; clear stale IMGUI keys so movement/attack never stick!
                 guiKeys.Clear();
-                last.Move=new Vector2((k.dKey.isPressed||k.rightArrowKey.isPressed?1:0)-(k.aKey.isPressed||k.leftArrowKey.isPressed?1:0),(k.wKey.isPressed||k.upArrowKey.isPressed?1:0)-(k.sKey.isPressed||k.downArrowKey.isPressed?1:0));
+                last.Move=new Vector2((k.dKey.isPressed?1:0)-(k.aKey.isPressed?1:0),(k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0));
                 last.Attack=k.fKey.isPressed;last.Guard=k.gKey.isPressed||k.lKey.isPressed;
             }
             else
             {
-                last.Move+=new Vector2((guiKeys.Contains(KeyCode.D)||guiKeys.Contains(KeyCode.RightArrow)?1:0)-(guiKeys.Contains(KeyCode.A)||guiKeys.Contains(KeyCode.LeftArrow)?1:0),(guiKeys.Contains(KeyCode.W)||guiKeys.Contains(KeyCode.UpArrow)?1:0)-(guiKeys.Contains(KeyCode.S)||guiKeys.Contains(KeyCode.DownArrow)?1:0));
+                last.Move+=new Vector2((guiKeys.Contains(KeyCode.D)?1:0)-(guiKeys.Contains(KeyCode.A)?1:0),(guiKeys.Contains(KeyCode.W)?1:0)-(guiKeys.Contains(KeyCode.S)?1:0));
                 last.Attack=guiKeys.Contains(KeyCode.F);last.Guard=guiKeys.Contains(KeyCode.G)||guiKeys.Contains(KeyCode.L);
             }
             if(mouse!=null && !mouse.leftButton.isPressed) guiLeftHeld=false;
+            if(mouse!=null && !mouse.rightButton.isPressed) guiRightHeld=false;
+            if(last.Move.sqrMagnitude<0.04f) last.Move=Vector2.zero;
             last.Move=Vector2.ClampMagnitude(last.Move,1);last.Attack=last.Attack||guiLeftHeld||Time.unscaledTime<attackUntil;
+            last.Guard=last.Guard||guiRightHeld;
             if(mouse!=null)
             {
                 Vector2 point=Time.unscaledTime-guiPointerAt<.2f?guiPointer:mouse.position.ReadValue();
                 bool valid=Resolve(camera,point,arena.heroes[Index].transform.position,out var target,out var aim);
-                last.HasAim=camera.pixelRect.Contains(point)&&!OverHud(point);last.Aim=aim;last.Attack=last.Attack||(last.HasAim&&mouse.leftButton.isPressed);
+                last.HasAim=camera.pixelRect.Contains(point)&&!OverHud(point);last.Aim=aim;
+                last.Attack=last.Attack||(last.HasAim&&mouse.leftButton.isPressed);
+                last.Guard=last.Guard||(last.HasAim&&mouse.rightButton.isPressed);
                 ShowCursor(valid&&last.HasAim,target);
             }
             return last;

@@ -5,7 +5,7 @@ namespace Kingdoms.Menu
     // Kbron obsidian & burnished gold Main Menu UI layered cleanly over the 3D Burning Village Diorama.
     public sealed class MainMenuUI : MonoBehaviour
     {
-        enum ScreenState { Home, CreateRoom, JoinCode, PublicRooms, SoloLocal, RoomLobby, Controls, Audio }
+        enum ScreenState { Home, CreateRoom, JoinCode, PublicRooms, RoomLobby, Controls, Audio }
 
         public MenuDioramaController diorama;
         public MainMenuLobby lobby;
@@ -89,9 +89,6 @@ namespace Kingdoms.Menu
                     case ScreenState.PublicRooms:
                         DrawPublicRooms(panel);
                         break;
-                    case ScreenState.SoloLocal:
-                        DrawSoloLocal(panel);
-                        break;
                     case ScreenState.RoomLobby:
                         DrawRoomLobby(panel);
                         break;
@@ -126,7 +123,7 @@ namespace Kingdoms.Menu
             float y = p.y + 22f;
 
             GUI.Label(new Rect(x, y, w, 26f), "MENÚ PRINCIPAL", theme.SectionHeader);
-            GUI.Label(new Rect(x, y + 28f, w, 36f), "El pueblo arde bajo el asedio. Forma equipo con un compañero en línea o entrena en modo local.", theme.Muted);
+            GUI.Label(new Rect(x, y + 28f, w, 36f), "El pueblo arde bajo el asedio. Forma equipo con un compañero en línea para liberar los reinos.", theme.Muted);
             y += 82f;
 
             if (GUI.Button(new Rect(x, y, w, 56f), "CREAR SALA ONLINE", theme.PrimaryBtn))
@@ -145,17 +142,13 @@ namespace Kingdoms.Menu
                 screen = ScreenState.PublicRooms;
                 if (lobby) lobby.OpenPublicBrowser();
             }
-            y += 64f;
-
-            if (GUI.Button(new Rect(x, y, w, 48f), "JUGAR SOLO / PRUEBA LOCAL", theme.SecondaryBtn))
-                screen = ScreenState.SoloLocal;
             y += 74f;
 
             // Quick level roster summary card (generous height so ZERO line wraps clip!)
             GUI.Box(new Rect(x, y, w, 108f), "", theme.SubPanel);
             GUI.Label(new Rect(x + 12f, y + 8f, w - 24f, 20f), "HÉROES POR NIVEL (2 JUGADORES):", theme.BadgeGold);
             GUI.Label(new Rect(x + 12f, y + 32f, w - 24f, 36f), "• Nivel 1 (Pueblo) y Nivel 2 (Supervivencia):\n   Guerrero y Mago", theme.Label);
-            GUI.Label(new Rect(x + 12f, y + 72f, w - 24f, 24f), "• Nivel 3 (Fortaleza Sci-Fi):  Animal Ágil y Valkiria", theme.BadgeCyan);
+            GUI.Label(new Rect(x + 12f, y + 72f, w - 24f, 24f), "• Nivel 3 (Fortaleza Sci-Fi):  Kethra y Valkiria", theme.BadgeCyan);
 
             float footW = (w - 16f) / 3f;
             if (GUI.Button(new Rect(x, p.yMax - 48f, footW, 36f), "Salir", theme.DangerBtn))
@@ -317,42 +310,6 @@ namespace Kingdoms.Menu
             }
         }
 
-        void DrawSoloLocal(Rect p)
-        {
-            float x = p.x + 20f;
-            float w = p.width - 40f;
-            float y = p.y + 18f;
-
-            GUI.Label(new Rect(x, y, w, 26f), "JUGAR SOLO / PRUEBA LOCAL", theme.SectionHeader);
-            GUI.Label(new Rect(x, y + 28f, w, 24f), "Prueba cualquier nivel al instante (Tab alterna entre ambos héroes).", theme.Muted);
-            y += 62f;
-
-            GUI.Label(new Rect(x, y, w, 20f), "1. ELIGE EL NIVEL:", theme.BadgeGold);
-            y += 24f;
-            DrawLevelPicker(x, ref y, w);
-            y += 12f;
-
-            GUI.Label(new Rect(x, y, w, 20f), "2. PERSONAJE INICIAL:", theme.BadgeGold);
-            y += 24f;
-            DrawCharacterSplitCards(x, ref y, w, draftLevel, ref draftHostHeroSlot);
-
-            if (GUI.Button(new Rect(x, p.yMax - 102f, w, 38f), "PROBAR PROTOTIPO 3D · ISLAS CELESTES (MARIO GALAXY)", theme.SecondaryBtn))
-            {
-                BattleMatchConfig.LaunchedFromMenu = true;
-                BattleMatchConfig.IsOnline = false;
-                BattleMatchConfig.IsHost = true;
-                BattleMatchConfig.HostHeroSlot = 0;
-                UnityEngine.SceneManagement.SceneManager.LoadScene("Plataformas3D_Prueba");
-            }
-
-            if (GUI.Button(new Rect(x, p.yMax - 54f, w - 126f, 40f), "INICIAR PARTIDA LOCAL", theme.PrimaryBtn))
-            {
-                if (lobby) lobby.LaunchSoloLocal(draftLevel, draftHostHeroSlot);
-            }
-            if (GUI.Button(new Rect(x + w - 116f, p.yMax - 54f, 116f, 40f), "Volver", theme.SecondaryBtn))
-                screen = ScreenState.Home;
-        }
-
         void DrawRoomLobby(Rect p)
         {
             float x = p.x + 20f;
@@ -470,7 +427,7 @@ namespace Kingdoms.Menu
                 if (GUI.Button(r, "", sel ? theme.CardSelected : theme.Card))
                     draftLevel = id;
 
-                string rosterTag = id == BattleLevelId.Level3_ShootEmUp ? "[Animal Ágil + Valkiria]" : "[Guerrero + Mago]";
+                string rosterTag = id == BattleLevelId.Level3_ShootEmUp ? "[Kethra + Valkiria]" : "[Guerrero + Mago]";
                 GUI.Label(new Rect(r.x + 12f, r.y + 6f, r.width - 24f, 24f), $"{BattleMatchConfig.LevelShort(id)}  {rosterTag}", sel ? theme.BadgeGold : theme.LabelSingleLine);
                 GUI.Label(new Rect(r.x + 12f, r.y + 30f, r.width - 24f, 22f), BattleMatchConfig.LevelSubtitle(id), theme.Muted);
                 y += 60f;

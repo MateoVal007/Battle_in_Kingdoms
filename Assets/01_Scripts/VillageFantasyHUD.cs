@@ -13,7 +13,7 @@ public static class VillageFantasyHUD
     static Texture2D texCrestWarrior, texCrestMage, texIconStar, texIconHeart, texIconShield;
 
     static GUIStyle plateStyle, subPlateStyle, nameStyle, nameShadowStyle, barTextStyle, barTextShadowStyle;
-    static GUIStyle statGoldStyle, statRedStyle, statMutedStyle, zoneTitleStyle, zoneSubStyle, noticeStyle, smallBtnStyle;
+    static GUIStyle statGoldStyle, statRedStyle, statMutedStyle, zoneTitleStyle, zoneTitleShadowStyle, zoneSubStyle, noticeStyle, smallBtnStyle;
 
     // Smooth God-of-War trailing damage lag (tracks previous HP cleanly for warrior [0] & mage [1])
     static readonly float[] lagHp = { 100f, 100f };
@@ -70,6 +70,8 @@ public static class VillageFantasyHUD
 
         zoneTitleStyle = new GUIStyle(GUI.skin.label) { font = headerFont, fontSize = 15, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleCenter };
         BattleUIStyles.SetTextColor(zoneTitleStyle, new Color(1.0f, 0.88f, 0.50f));
+        zoneTitleShadowStyle = new GUIStyle(zoneTitleStyle);
+        BattleUIStyles.SetTextColor(zoneTitleShadowStyle, new Color(0.04f, 0.02f, 0.02f, 0.95f));
 
         zoneSubStyle = new GUIStyle(GUI.skin.label) { font = bodyFont, fontSize = 11, fontStyle = FontStyle.Bold, wordWrap = false, alignment = TextAnchor.MiddleCenter };
         BattleUIStyles.SetTextColor(zoneSubStyle, new Color(0.76f, 0.86f, 0.96f));
@@ -276,11 +278,19 @@ public static class VillageFantasyHUD
     {
         EnsureInit();
         GUI.Box(r, "", plateStyle);
-        DrawShadowLabel(new Rect(r.x + 12f, r.y + 5f, r.width - 24f, 22f), bossTitle, zoneTitleStyle, nameShadowStyle);
+        bool compact = r.height <= 46f;
+        int prevSz = zoneTitleStyle.fontSize;
+        zoneTitleStyle.fontSize = compact ? 12 : 15;
+        zoneTitleShadowStyle.fontSize = zoneTitleStyle.fontSize;
+        DrawShadowLabel(new Rect(r.x + 10f, r.y + (compact ? 3f : 5f), r.width - 20f, compact ? 17f : 22f), bossTitle, zoneTitleStyle, zoneTitleShadowStyle);
+        zoneTitleStyle.fontSize = prevSz;
+        zoneTitleShadowStyle.fontSize = prevSz;
 
-        Rect barOuter = new Rect(r.x + 16f, r.y + 29f, r.width - 32f, 22f);
+        float barY = r.y + (compact ? 21f : 29f);
+        float barH = Mathf.Max(14f, r.yMax - barY - (compact ? 5f : 7f));
+        Rect barOuter = new Rect(r.x + 12f, barY, r.width - 24f, barH);
         GUI.DrawTexture(barOuter, texBarTrack);
-        Rect barInner = new Rect(barOuter.x + 3f, barOuter.y + 3f, barOuter.width - 6f, barOuter.height - 6f);
+        Rect barInner = new Rect(barOuter.x + 2f, barOuter.y + 2f, barOuter.width - 4f, barOuter.height - 4f);
 
         float denom = Mathf.Max(1f, maxHp);
         float hpFrac = Mathf.Clamp01(hp / denom);
@@ -313,9 +323,9 @@ public static class VillageFantasyHUD
             UpdateLag(1, game.mage ? game.mage.health : 0, dt);
         }
 
-        // 1. Forged Hero Unit Plates — in Online Co-op each player sees ONLY their own hero UI (local shows both!)
+        // 1. Forged Hero Unit Plates — in Online Co-op each player sees ONLY their own hero UI (respecting HostHeroSlot swap!)
         bool localIsMageOnline = isOnline && ((VillageOnline.Instance && VillageOnline.Instance.Connected)
-            ? !VillageOnline.Instance.IsHost
+            ? VillageOnline.Instance.LocalHeroIndex == 1
             : (Kingdoms.Menu.BattleMatchConfig.LaunchedFromMenu && Kingdoms.Menu.BattleMatchConfig.LocalHeroSlot == 1));
         bool showWarrior = !isOnline || !localIsMageOnline;
         bool showMage = !isOnline || localIsMageOnline;
@@ -340,8 +350,9 @@ public static class VillageFantasyHUD
 
         if (isOnline)
         {
-            string role = VillageOnline.Instance && VillageOnline.Instance.IsHost ? "Guerrero (Anfitrión)" : "Mago (Invitado)";
-            GUI.Label(new Rect(zoneBox.x + 10f, zoneBox.y + 32f, zoneBox.width - 20f, 19f), $"ONLINE · {role}", zoneSubStyle);
+            string heroRole = localIsMageOnline ? "Mago" : "Guerrero";
+            string netRole = VillageOnline.Instance && VillageOnline.Instance.IsHost ? "Anfitrión" : "Invitado";
+            GUI.Label(new Rect(zoneBox.x + 10f, zoneBox.y + 32f, zoneBox.width - 20f, 19f), $"ONLINE · {heroRole} ({netRole})", zoneSubStyle);
             if (game.runeCharge > 0 && !game.gateOpen)
                 GUI.Label(new Rect(zoneBox.x + 10f, zoneBox.y + 52f, zoneBox.width - 20f, 18f), $"Sello rúnico: {Mathf.RoundToInt(game.runeCharge / 3f * 100f)}%", statGoldStyle);
         }
@@ -358,7 +369,7 @@ public static class VillageFantasyHUD
             GUI.enabled = prevEn;
         }
 
-        // 6. Team defeat retry button (bottom instruction bar removed for clean viewport; progressive tutorial teaches controls!)
+        // 6. Pulsing [T] Revive Callout when a hero is down with extra lives remaining (or Team Defeat retry button)
         if (game.BothDown)
         {
             if (VillageOnline.CanSimulate)
@@ -370,6 +381,22 @@ public static class VillageFantasyHUD
             {
                 GUI.Box(new Rect(370f, 326f, 540f, 48f), "", plateStyle);
                 GUI.Label(new Rect(382f, 338f, 516f, 24f), "AMBOS CAÍDOS · Esperando al anfitrión para reiniciar (R)", noticeStyle);
+            }
+        }
+        else if (!game.completed)
+        {
+            if (isOnline)
+            {
+                VillageHero mine = localIsMageOnline ? game.mage : game.warrior;
+                if (mine && mine.IsDown && mine.extraLives > 0)
+                    Kingdoms.Menu.BattleRevivePromptUI.Draw("T", mine.extraLives, onRightSide: mine.isMage);
+            }
+            else
+            {
+                if (game.warrior && game.warrior.IsDown && game.warrior.extraLives > 0)
+                    Kingdoms.Menu.BattleRevivePromptUI.Draw("T", game.warrior.extraLives, onRightSide: false);
+                else if (game.mage && game.mage.IsDown && game.mage.extraLives > 0)
+                    Kingdoms.Menu.BattleRevivePromptUI.Draw("Y", game.mage.extraLives, onRightSide: true);
             }
         }
     }

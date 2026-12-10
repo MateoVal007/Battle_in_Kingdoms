@@ -6,7 +6,7 @@ public class VillageEnemy : MonoBehaviour
  public int health=60;
  public float originX;
  public bool ranged,whip,daggerThrower,goblin,bomber,bomberAlt;
- public bool isSiegeSpawned;
+ public bool isSiegeSpawned, fortressArcher;
  public int shieldHealth;
  public int whipArmorHits;
  int initialHealth, initialShieldHealth, initialWhipArmorHits;
@@ -152,15 +152,31 @@ public class VillageEnemy : MonoBehaviour
   }
   else
   {
-   if(!Target||Target.IsDown||(ranged&&!Below(Target))||Vector3.Distance(Target.transform.position,transform.position)>detectionRange+3)
+   if(Target&&(Target.IsDown||(ranged&&!Below(Target))||Vector3.Distance(Target.transform.position,transform.position)>detectionRange+3))
+    Target=null;
+   // Always evaluate nearest living hero in range (matching Level 2) so enemies chase whichever player is closer!
+   if(!preparing)
    {
-    Target=null;float best=detectionRange;
+    VillageHero nearest=null;float best=detectionRange;
     var activeHeroes = VillageHero.Active;
     for(int i=0;i<activeHeroes.Count;i++)
-    {var h=activeHeroes[i];if(!h)continue;float d=Vector3.Distance(h.transform.position,transform.position);if(!h.IsDown&&(!ranged||Below(h))&&d<best){best=d;Target=h;}}
-    if(!Target&&preparing){preparing=false;AttackVisual=0;}
-    if(!ranged&&!Target&&Mathf.Abs(transform.position.x-home.x)>patrolRadius+.3f){returning=true;State="Regreso";}
+    {
+     var h=activeHeroes[i];if(!h||h.IsDown||(ranged&&!Below(h)))continue;
+     float d=Vector3.Distance(h.transform.position,transform.position);
+     if(d<best){best=d;nearest=h;}
+    }
+    if(nearest)
+    {
+     if(!Target)Target=nearest;
+     else if(nearest!=Target)
+     {
+      float curDist=Vector3.Distance(Target.transform.position,transform.position);
+      if(best<curDist-0.45f)Target=nearest;
+     }
+    }
    }
+   if(!Target&&preparing){preparing=false;AttackVisual=0;}
+   if(!ranged&&!Target&&Mathf.Abs(transform.position.x-home.x)>patrolRadius+.3f){returning=true;State="Regreso";}
    if(preparing)
    {
     if(bomber&&Target&&Mathf.Abs(Target.transform.position.x-transform.position.x)<5)Move(-Facing,.9f);
@@ -174,8 +190,8 @@ public class VillageEnemy : MonoBehaviour
     {
      State=Time.time<nextHit?"Recuperación":"Persecución";Vector3 offset=Target.transform.position-transform.position;
      if(Mathf.Abs(offset.x)>.1f)Facing=Mathf.Sign(offset.x);
-     float range=ranged?18:bomber?11:attackRange;
-     if(offset.magnitude<=range&&Time.time>=nextHit&&Clear(transform.position+Vector3.up*.3f,Target.transform.position))
+     float range=ranged?(fortressArcher?24f:18f):bomber?11:attackRange;
+     if(offset.magnitude<=range&&Time.time>=nextHit&&Clear(transform.position+Vector3.up*(fortressArcher?.55f:.3f),Target.transform.position))
      {preparing=true;attackAt=Time.time+windup;aim=Target.transform.position+Vector3.up*.15f;AttackVisual=.01f;}
      else if(bomber){if(Mathf.Abs(offset.x)<5)Move(-Facing,.9f);else if(Mathf.Abs(offset.x)>8)Move(Facing);}
      else if(!ranged&&Mathf.Abs(offset.x)>attackRange*.8f&&Time.time>=nextHit-.5f)Move(Facing);
@@ -205,11 +221,15 @@ public class VillageEnemy : MonoBehaviour
   float before=transform.position.x;motor.Move(Vector3.right*(direction*moveSpeed*rate*Time.deltaTime));
   return Mathf.Abs(transform.position.x-before)>Mathf.Max(.00001f,moveSpeed*rate*Time.deltaTime*.1f);
  }
- bool Below(VillageHero h)=>h.transform.position.y<transform.position.y-1&&Mathf.Abs(h.transform.position.x-transform.position.x)<8;
+ bool Below(VillageHero h)=>h.transform.position.y<transform.position.y-(fortressArcher?.6f:1f)&&Mathf.Abs(h.transform.position.x-transform.position.x)<(fortressArcher?22f:9f);
  bool Clear(Vector3 from,Vector3 to)
  {
   foreach(var hit in Physics.RaycastAll(from,(to-from).normalized,Vector3.Distance(from,to),~0,QueryTriggerInteraction.Ignore))
-   if(!hit.collider.GetComponentInParent<VillageHero>()&&!hit.collider.GetComponentInParent<VillageEnemy>())return false;
+  {
+   if(hit.collider.GetComponentInParent<VillageHero>()||hit.collider.GetComponentInParent<VillageEnemy>())continue;
+   if(fortressArcher&&hit.collider.GetComponentInParent<VillageFinalFortress>())continue;
+   return false;
+  }
   return true;
  }
  void Strike()
@@ -222,9 +242,9 @@ public class VillageEnemy : MonoBehaviour
   }
   if (ranged || daggerThrower)
   {
-   var muzzle = transform.position + new Vector3(Facing * .7f, daggerThrower ? .15f : -.15f, 0);
-   if(ranged&&archerVisual&&archerVisual.muzzle){muzzle=archerVisual.muzzle.position;muzzle.z=0;}
-   if (ranged && aim.y >= muzzle.y - .5f) return;
+   var muzzle = transform.position + new Vector3(Facing * (fortressArcher ? .85f : .7f), daggerThrower ? .15f : (fortressArcher ? .35f : -.15f), 0);
+   if(ranged&&!fortressArcher&&archerVisual&&archerVisual.muzzle){muzzle=archerVisual.muzzle.position;muzzle.z=0;}
+   if (ranged && aim.y >= muzzle.y - (fortressArcher ? .15f : .5f)) return;
    if (!Clear(muzzle, aim)) return;
    if (daggerThrower) BattleSoundManager.Play(BattleSfx.DaggerThrow, 0.85f);
    else BattleSoundManager.Play(BattleSfx.ArrowAnimal, 0.65f);

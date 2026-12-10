@@ -120,23 +120,35 @@ namespace Kingdoms.ShootEmUp
                 GUI.DrawTexture(new Rect(r.x + r.width * (i / (float)notches), r.y, 1f, r.height), texDivider);
         }
 
+        void DrawTechPlate(Rect r, Texture2D bg, Texture2D accent, float bw = 2f)
+        {
+            // Sculpted forged-tech frame matching Levels 1 & 2 proportions with neon sci-fi corner LEDs!
+            GUI.DrawTexture(new Rect(r.x - bw, r.y - bw, r.width + bw * 2f, r.height + bw * 2f), accent);
+            GUI.DrawTexture(r, bg);
+            GUI.DrawTexture(new Rect(r.x + 10f, r.y + 3f, r.width - 20f, 1.5f), texCyan);
+            float rv = 4f;
+            GUI.DrawTexture(new Rect(r.x + 4f, r.y + 4f, rv, rv), texCyan);
+            GUI.DrawTexture(new Rect(r.xMax - 4f - rv, r.y + 4f, rv, rv), texCyan);
+            GUI.DrawTexture(new Rect(r.x + 4f, r.yMax - 4f - rv, rv, rv), texGold);
+            GUI.DrawTexture(new Rect(r.xMax - 4f - rv, r.yMax - 4f - rv, rv, rv), texGold);
+        }
+
         void DrawHeroCard(Rect rect, ShootEmUpHero h, int idx, float dt, bool portraitOnRight)
         {
             bool isLocal = manager.ActiveLocalHero == idx;
             Texture2D accent = isLocal ? (h.IsAnimal ? texCyan : texGold) : texMuted;
-            DrawGlassBox(rect, isLocal ? texGlass : texGlassDim, accent, isLocal ? 1.5f : 1f);
-            GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width, 2.5f), accent);
+            DrawTechPlate(rect, isLocal ? texGlass : texGlassDim, accent, isLocal ? 2f : 1.2f);
 
             // Smooth trailing HP
             if (h.health > heroLagHp[idx]) heroLagHp[idx] = h.health;
             else heroLagHp[idx] = Mathf.MoveTowards(heroLagHp[idx], h.health, 46f * dt);
 
-            // Framed Character Portrait (crisp 1-frame crop from 4-frame sheet!)
-            float avSize = 64f;
+            // Framed Character Portrait (same 68x68 proportion as Levels 1 & 2 with tech rim!)
+            float avSize = 68f;
             Rect avRect = portraitOnRight
-                ? new Rect(rect.xMax - avSize - 9f, rect.y + 10f, avSize, avSize)
-                : new Rect(rect.x + 9f, rect.y + 10f, avSize, avSize);
-            DrawGlassBox(avRect, texTrack, accent, 1.5f);
+                ? new Rect(rect.xMax - avSize - 10f, rect.y + 12f, avSize, avSize)
+                : new Rect(rect.x + 10f, rect.y + 12f, avSize, avSize);
+            DrawGlassBox(avRect, texTrack, accent, 1.8f);
             Texture2D sheet = h.IsAnimal ? portraitAnimal : portraitValkyrie;
             if (sheet)
             {
@@ -144,10 +156,9 @@ namespace Kingdoms.ShootEmUp
                 GUI.DrawTextureWithTexCoords(avRect, sheet, new Rect(0f, 0f, 1f / frames, 1f), true);
             }
 
-            float cx = portraitOnRight ? rect.x + 12f : avRect.xMax + 10f;
-            float cw = rect.width - avSize - 31f;
+            float cx = portraitOnRight ? rect.x + 14f : avRect.xMax + 10f;
+            float cw = rect.width - avSize - 34f;
 
-            string roleTag = manager.OnlineModeLocked ? (isLocal ? "TÚ" : "ALIADO") : (isLocal ? "ACTIVO" : "TAB");
             string stateTag = h.IsDown ? "CAÍDO"
                 : h.IsFlying ? $"VUELO {Mathf.RoundToInt(h.AimAngleDeg)}°"
                 : h.IsGliding ? "PLANEO"
@@ -155,42 +166,49 @@ namespace Kingdoms.ShootEmUp
                 : h.IsCrouching ? "AGACHADO"
                 : "A PIE";
 
-            GUI.Label(new Rect(cx, rect.y + 7f, cw * 0.62f, 20f), h.DisplayName.ToUpperInvariant(), nameStyle);
-            GUI.Label(new Rect(cx + cw * 0.42f, rect.y + 8f, cw * 0.58f, 18f), $"{roleTag} · {stateTag}", badgeStyle);
+            GUI.Label(new Rect(cx, rect.y + 8f, cw * 0.62f, 20f), h.DisplayName.ToUpperInvariant(), nameStyle);
+            GUI.Label(new Rect(cx + cw * 0.44f, rect.y + 9f, cw * 0.56f, 18f), stateTag, badgeStyle);
 
-            // HP Bar
+            // Sculpted HP Bar (matching Levels 1 & 2 height & feel)
             float maxHp = Mathf.Max(1f, manager.config.maxHealth);
-            Rect hpRect = new Rect(cx, rect.y + 30f, cw, 16f);
+            Rect hpRect = new Rect(cx, rect.y + 32f, cw, 20f);
             DrawSegmentedBar(hpRect, h.health / maxHp, texHp, heroLagHp[idx] / maxHp, 5);
             string hpTxt = h.IsDown
-                ? (manager.TeamLives > 0 ? "CAÍDO · [T] Revivir" : "CAÍDO · Sin vidas")
-                : $"HP  {h.health}/{manager.config.maxHealth}";
-            GUI.Label(new Rect(hpRect.x + 6f, hpRect.y - 1f, hpRect.width - 12f, 18f), hpTxt, hpValStyle);
+                ? (h.lives > 0 ? "CAÍDO · PULSA T" : "DERRIBADO")
+                : $"{h.health} / {manager.config.maxHealth}";
+            GUI.Label(new Rect(hpRect.x + 8f, hpRect.y + 1f, hpRect.width - 16f, 18f), hpTxt, hpValStyle);
 
-            // Dual bottom bars: Energy Shield (BOTH heroes!) + Charge / Wings
+            // Dual tech sub-bars: Energy Shield + Charge/Wings
             float halfW = (cw - 8f) * 0.5f;
             float armFrac = h.armor / Mathf.Max(1f, (float)manager.config.maxValkyrieArmor);
-            DrawSegmentedBar(new Rect(cx, rect.y + 52f, halfW, 10f), armFrac, texArmor, -1f, 4);
-            GUI.Label(new Rect(cx, rect.y + 64f, halfW, 14f), $"ESCUDO {h.armor}/{manager.config.maxValkyrieArmor}", subStyle);
+            DrawSegmentedBar(new Rect(cx, rect.y + 57f, halfW, 11f), armFrac, texArmor, -1f, 4);
+            GUI.Label(new Rect(cx, rect.y + 69f, halfW, 14f), $"ESC {h.armor}/{manager.config.maxValkyrieArmor}", subStyle);
 
             if (h.IsAnimal)
             {
-                DrawSegmentedBar(new Rect(cx + halfW + 8f, rect.y + 52f, halfW, 10f), h.ChargeProgress, texCharge, -1f, 4);
-                string chTxt = h.ChargeProgress > 0.05f ? $"CARGA {Mathf.RoundToInt(h.ChargeProgress * 100f)}%" : "ARCO PERF.";
-                GUI.Label(new Rect(cx + halfW + 8f, rect.y + 64f, halfW, 14f), chTxt, subStyle);
+                DrawSegmentedBar(new Rect(cx + halfW + 8f, rect.y + 57f, halfW, 11f), h.ChargeProgress, texCharge, -1f, 4);
+                string chTxt = h.ChargeProgress > 0.05f ? $"CARGA {Mathf.RoundToInt(h.ChargeProgress * 100f)}%" : "PERF. [R/G]";
+                GUI.Label(new Rect(cx + halfW + 8f, rect.y + 69f, halfW, 14f), chTxt, subStyle);
             }
             else
             {
                 float glideFrac = h.GlideEnergy / Mathf.Max(0.1f, manager.config.valkyrieGlideDuration);
-                DrawSegmentedBar(new Rect(cx + halfW + 8f, rect.y + 52f, halfW, 10f), glideFrac, texGlide, -1f, 4);
-                GUI.Label(new Rect(cx + halfW + 8f, rect.y + 64f, halfW, 14f), $"ALAS {h.GlideEnergy:F1}s", subStyle);
+                DrawSegmentedBar(new Rect(cx + halfW + 8f, rect.y + 57f, halfW, 11f), glideFrac, texGlide, -1f, 4);
+                GUI.Label(new Rect(cx + halfW + 8f, rect.y + 69f, halfW, 14f), $"ALAS {h.GlideEnergy:F1}s", subStyle);
             }
+
+            // Bottom personal stats row: Per-Player Lives (♥ xN) + Gold Stars (★) — matching Levels 1 & 2!
+            int myLives = Mathf.Max(0, h.lives);
+            string hearts = myLives > 0 ? new string('♥', Mathf.Min(myLives, 5)) : "✕";
+            GUI.Label(new Rect(cx, rect.y + 86f, 84f, 22f), hearts, heartStyle);
+            GUI.Label(new Rect(cx + 84f, rect.y + 88f, 66f, 18f), $"x{myLives}", livesStyle);
+            GUI.Label(new Rect(cx + cw - 86f, rect.y + 87f, 86f, 20f), $"★ {manager.Stars}", starStyle);
         }
 
         void DrawCenterCommandBar(Rect r)
         {
             bool intense = manager.ComboActive || manager.BossEncounterLocked;
-            DrawGlassBox(r, texGlass, intense ? texCyan : texGold, 1.5f);
+            DrawTechPlate(r, texGlass, intense ? texCyan : texGold, 1.8f);
 
             string modeTitle = manager.Mode switch
             {
@@ -202,32 +220,28 @@ namespace Kingdoms.ShootEmUp
                 LevelMode.Defeat => "DERROTA",
                 _ => "NIVEL 3"
             };
-            GUI.Label(new Rect(r.x + 8f, r.y + 4f, r.width - 16f, 16f), modeTitle, modeStyle);
+            GUI.Label(new Rect(r.x + 10f, r.y + 6f, r.width - 20f, 16f), modeTitle, modeStyle);
 
-            int lives = Mathf.Max(0, manager.TeamLives);
-            int heartsShow = Mathf.Min(lives, 5);
-            string hearts = heartsShow > 0 ? string.Join(" ", new string('♥', heartsShow).ToCharArray()) : "✕";
-
-            GUI.Label(new Rect(r.x + 12f, r.y + 20f, 106f, 24f), hearts, heartStyle);
-            GUI.Label(new Rect(r.x + 106f, r.y + 23f, 78f, 20f), $"VIDAS x{lives}", livesStyle);
-            GUI.Label(new Rect(r.x + 184f, r.y + 22f, 92f, 22f), $"PTS {manager.Score}", starStyle);
-
-            string comboTxt = manager.ComboActive ? $"ESPECIAL {manager.ComboActiveLeft:F1}s"
-                : manager.ComboCooldownLeft > 0f ? $"[C] {manager.ComboCooldownLeft:F0}s"
-                : "[C] ESPECIAL LISTA";
+            // Centered glowing [C] Combined Special Bar (no shared team lives here!)
+            string comboTxt = manager.ComboActive ? $"★ ESPECIAL ACTIVA · {manager.ComboActiveLeft:F1}s"
+                : manager.ComboCooldownLeft > 0f ? $"[C] RECARGANDO · {manager.ComboCooldownLeft:F0}s"
+                : "[C] HABILIDAD COMBINADA LISTA";
             BattleUIStyles.SetTextColor(comboStyle, manager.ComboActive ? new Color(0.32f, 0.98f, 1.0f)
-                : manager.ComboCooldownLeft > 0f ? new Color(0.68f, 0.72f, 0.78f)
-                : new Color(1.0f, 0.88f, 0.30f));
-            GUI.Label(new Rect(r.x + 266f, r.y + 23f, r.width - 278f, 20f), comboTxt, comboStyle);
+                : manager.ComboCooldownLeft > 0f ? new Color(0.70f, 0.74f, 0.82f)
+                : new Color(1.0f, 0.88f, 0.32f));
+            var prevAlign = comboStyle.alignment;
+            comboStyle.alignment = TextAnchor.MiddleCenter;
+            GUI.Label(new Rect(r.x + 12f, r.y + 22f, r.width - 24f, 18f), comboTxt, comboStyle);
+            comboStyle.alignment = prevAlign;
 
-            // Sleek thin progress thread + combo meter along bottom edge
             float comboFrac = manager.ComboActive
                 ? Mathf.Clamp01(manager.ComboActiveLeft / Mathf.Max(0.1f, manager.config.comboDuration))
                 : (manager.ComboCooldownLeft > 0f ? 1f - Mathf.Clamp01(manager.ComboCooldownLeft / Mathf.Max(0.1f, manager.config.comboCooldown)) : 1f);
+            DrawSegmentedBar(new Rect(r.x + 18f, r.y + 42f, r.width - 36f, 11f), comboFrac, manager.ComboActive ? texComboActive : texGold, -1f, 8);
+
+            // Slim level progress bar along bottom rim
             float progFrac = Mathf.Clamp01(manager.ScrollX / 840f);
-            float halfW = (r.width - 28f) * 0.5f;
-            DrawSegmentedBar(new Rect(r.x + 10f, r.y + 49f, halfW, 7f), comboFrac, manager.ComboActive ? texComboActive : texGold, -1f, 5);
-            DrawSegmentedBar(new Rect(r.x + 18f + halfW, r.y + 49f, halfW, 7f), progFrac, texProgFill, -1f, 8);
+            DrawSegmentedBar(new Rect(r.x + 18f, r.y + 57f, r.width - 36f, 5f), progFrac, texProgFill, -1f, 10);
         }
 
         void OnGUI()
@@ -252,14 +266,14 @@ namespace Kingdoms.ShootEmUp
                 bool showAnimal = !isOnline || manager.ActiveLocalHero == 0;
                 bool showValkyrie = !isOnline || manager.ActiveLocalHero == 1;
 
-                // 1. Sleek Top-Left (Animal Ágil) & Top-Right (Valkiria) Portrait Cards — Online shows ONLY local player's hero!
+                // 1. Sculpted Tech-Fantasy Hero Plates (344x114 matching Levels 1 & 2) — Online shows ONLY local player's hero!
                 if (showAnimal && manager.heroes.Length > 0 && manager.heroes[0])
-                    DrawHeroCard(new Rect(14f, 12f, 368f, 84f), manager.heroes[0], 0, dt, portraitOnRight: false);
+                    DrawHeroCard(new Rect(14f, 14f, 344f, 114f), manager.heroes[0], 0, dt, portraitOnRight: false);
                 if (showValkyrie && manager.heroes.Length > 1 && manager.heroes[1])
-                    DrawHeroCard(new Rect(vw - 382f, 12f, 368f, 84f), manager.heroes[1], 1, dt, portraitOnRight: true);
+                    DrawHeroCard(new Rect(vw - 358f, 14f, 344f, 114f), manager.heroes[1], 1, dt, portraitOnRight: true);
 
-                // 2. Compact Top-Center Command Pill (below discrete Esc pause button)
-                DrawCenterCommandBar(new Rect(412f, 30f, 456f, 64f));
+                // 2. Centered Tech-Forged Mode & [C] Combined Ability Crest (below discrete Esc pause button)
+                DrawCenterCommandBar(new Rect(458f, 30f, 364f, 68f));
 
                 // 3. Compact Online Room Pill
                 if (session && (session.Connected || session.onlineRequested || manager.OnlineModeLocked))
@@ -269,11 +283,11 @@ namespace Kingdoms.ShootEmUp
                     string onlineBadge = session.Connected
                         ? $"ONLINE · {roomTag} ({session.PlayerCount}/2)"
                         : $"ONLINE · {roomTag} · {session.status}";
-                    DrawGlassBox(new Rect(14f, 102f, 240f, 22f), texGlassDim, texMuted, 1f);
-                    GUI.Label(new Rect(22f, 104f, 224f, 18f), onlineBadge, subStyle);
+                    DrawGlassBox(new Rect(458f, 102f, 364f, 22f), texGlassDim, texMuted, 1f);
+                    GUI.Label(new Rect(466f, 104f, 348f, 18f), onlineBadge, modeStyle);
                 }
 
-                float bossY = 104f;
+                float bossY = 128f;
                 var activeBoss = manager.ActiveBoss && manager.ActiveBoss.Alive
                     ? manager.ActiveBoss
                     : manager.Enemies.FirstOrDefault(e => e && e.IsBoss && e.Alive && Mathf.Abs(e.transform.position.x - manager.ScrollX) < 16f);
@@ -317,6 +331,29 @@ namespace Kingdoms.ShootEmUp
                     Rect noticeBox = new Rect(220f, vh - 44f, 840f, 30f);
                     DrawGlassBox(noticeBox, texGlass, texGold, 1.2f);
                     GUI.Label(new Rect(noticeBox.x + 12f, noticeBox.y + 4f, noticeBox.width - 24f, 22f), manager.Notice, VillageFantasyHUD.NoticeStyle);
+                }
+
+                // 4b. Compact pulsing [T] Revive badge right beside the hero's HUD plate (per-player lives!)
+                if (manager.Mode != LevelMode.Victory && manager.Mode != LevelMode.Defeat && manager.heroes != null)
+                {
+                    if (isOnline)
+                    {
+                        var mine = manager.heroes[Mathf.Clamp(manager.ActiveLocalHero, 0, manager.heroes.Length - 1)];
+                        if (mine && mine.IsDown && mine.lives > 0)
+                            BattleRevivePromptUI.Draw("T", mine.lives, onRightSide: mine.IsValkyrie);
+                    }
+                    else
+                    {
+                        for (int hi = 0; hi < manager.heroes.Length; hi++)
+                        {
+                            var hh = manager.heroes[hi];
+                            if (hh && hh.IsDown && hh.lives > 0)
+                            {
+                                BattleRevivePromptUI.Draw("T", hh.lives, onRightSide: hh.IsValkyrie);
+                                break;
+                            }
+                        }
+                    }
                 }
 
                 // 5. Debug section-jump tray (F1 in local mode)

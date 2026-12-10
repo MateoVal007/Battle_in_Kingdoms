@@ -82,7 +82,7 @@ public sealed class BattleCharacterTutorial : MonoBehaviour
 
     void Update()
     {
-        if (BattlePauseMenu.IsPaused || VillageIntroDialogue.IsActive) return;
+        if (BattlePauseMenu.IsPaused || VillageIntroDialogue.IsActive || SurvivalIntroDialogue.IsActive || ShootEmUpIntroDialogue.IsBlockingSimulation) return;
 
         // Allow dismissing current tip early with Enter
         var kb = Keyboard.current;
@@ -197,7 +197,7 @@ public sealed class BattleCharacterTutorial : MonoBehaviour
                 $"¡Muévete con {K("A / D")} y salta con {K("Espacio")}! Golpea los cofres con {K("F")} o {K("Clic Izq")} para conseguir equipo.", 7.5f);
             if (localHero.hasEquipment)
                 EnqueueOnce("L1_W_SHIELD", "GUERRERO", "Portrait_Guerrero_TalkSheet",
-                    $"¡Espada y escudo listos! Mantén {K("L")} para cubrirte ({K("L + W")} cubre arriba) y ataca con {K("F")} o {K("Clic Izq")}.", 7.5f);
+                    $"¡Espada y escudo listos! Mantén {K("L")} o {K("Clic Der")} para cubrirte ({K("L / Clic Der + W")} cubre arriba) y ataca con {K("F")} o {K("Clic Izq")}.", 7.5f);
             if (nearDoor)
                 EnqueueOnce("L1_W_LIFT", "GUERRERO", "Portrait_Guerrero_TalkSheet",
                     $"¡Puerta bloqueada! Acércate al Mago y pulsen {K("G")} ambos para subir en burbuja al sello elevado y abrir la puerta ({K("G")} suelta).", 8.0f);
@@ -205,7 +205,7 @@ public sealed class BattleCharacterTutorial : MonoBehaviour
         else
         {
             EnqueueOnce("L1_M_MOVE", "MAGO", "Portrait_Mago_TalkSheet",
-                $"¡Muévete con {K("A / D")} (o {K("Flechas")}) y salta con {K("Espacio")}! Lanza disparos arcanos con {K("F")} o {K("Clic Izq")}.", 7.5f);
+                $"¡Muévete con {K("A / D")} y salta con {K("Espacio")} / {K("W")}! Lanza disparos arcanos con {K("F")} o {K("Clic Izq")}.", 7.5f);
             if (localHero.fireCharge > 0f || localHero.iceCharge > 0f || localHero.protectionCharge > 0f)
                 EnqueueOnce("L1_M_BOOK", "MAGO", "Portrait_Mago_TalkSheet",
                     $"¡Grimorio obtenido! Cambia entre Fuego, Hielo y Protección con {K("Q / E")} y actívalo con {K("R")}.", 7.5f);
@@ -226,7 +226,7 @@ public sealed class BattleCharacterTutorial : MonoBehaviour
         if (!localHero.IsMage)
         {
             EnqueueOnce("L2_W_PREP", "GUERRERO", "Portrait_Guerrero_TalkSheet",
-                $"¡Arena de supervivencia! Recoge armadura y pociones. {K("W A S D")} mueve, {K("Espacio")} salta, {K("F")} / {K("Clic Izq")} ataca y {K("L")} bloquea.", 7.5f);
+                $"¡Arena de supervivencia! Recoge armadura y pociones. {K("W A S D")} mueve, {K("Espacio")} salta, {K("F")} / {K("Clic Izq")} ataca y {K("L")} / {K("Clic Der")} bloquea.", 7.5f);
         }
         else
         {
@@ -245,13 +245,13 @@ public sealed class BattleCharacterTutorial : MonoBehaviour
 
         if (localHero.IsAnimal)
         {
-            EnqueueOnce("L3_A_FOOT", "ANIMAL ÁGIL", "Portrait_Animal_TalkSheet",
+            EnqueueOnce("L3_A_FOOT", "KETHRA", "Portrait_Animal_TalkSheet",
                 $"¡Fortaleza Sci-Fi! Muévete con {K("A / D")}, pulsa {K("Espacio x2")} para Doble Salto y {K("Clic Izq")} / {K("F")} para disparar.", 7.5f);
             if (mgr.Mode == LevelMode.OnFoot && localHero.transform.position.x > 24f)
-                EnqueueOnce("L3_A_SPEC", "ANIMAL ÁGIL", "Portrait_Animal_TalkSheet",
+                EnqueueOnce("L3_A_SPEC", "KETHRA", "Portrait_Animal_TalkSheet",
                     $"Pulsa {K("R")} (o mantén {K("G")}) para lanzar tu Flecha Perforante, y pulsa {K("C")} para la habilidad combinada.", 7.0f);
             if (mgr.Mode == LevelMode.Flight)
-                EnqueueOnce("L3_A_FLY", "ANIMAL ÁGIL", "Portrait_Animal_TalkSheet",
+                EnqueueOnce("L3_A_FLY", "KETHRA", "Portrait_Animal_TalkSheet",
                     $"¡Modo Vuelo 360°! Muévete con {K("W A S D")}, apunta con el ratón y mantén {K("Clic Izq")} / {K("F")} para barrer las defensas.", 7.0f);
         }
         else
@@ -295,7 +295,7 @@ public sealed class BattleCharacterTutorial : MonoBehaviour
 
     void OnGUI()
     {
-        if (!hasActive || BattlePauseMenu.IsPaused || VillageIntroDialogue.IsActive) return;
+        if (!hasActive || BattlePauseMenu.IsPaused || VillageIntroDialogue.IsActive || SurvivalIntroDialogue.IsActive || ShootEmUpIntroDialogue.IsBlockingSimulation) return;
         EnsureStyles();
 
         var prev = GUI.matrix;
@@ -307,7 +307,10 @@ public sealed class BattleCharacterTutorial : MonoBehaviour
             Color oldCol = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, alpha);
 
-            Rect box = new Rect(220f, 594f, 840f, 108f);
+            // Level 3 tutorial sits at the bottom so it never obstructs action/aiming; Levels 1 & 2 stay centered!
+            bool isLevel3 = ShootEmUpManager.Instance != null;
+            float boxY = isLevel3 ? 594f : 306f;
+            Rect box = new Rect(220f, boxY, 840f, 108f);
             GUI.DrawTexture(new Rect(box.x - 2f, box.y - 2f, box.width + 4f, box.height + 4f), texBorder);
             GUI.DrawTexture(box, texBg);
 

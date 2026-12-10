@@ -93,7 +93,7 @@ namespace Kingdoms.Survival
                     if(zone==3){x=-28+(float)random.NextDouble()*6;z=-32+(float)random.NextDouble()*14;y=2.8f;}
                     else if(zone==4&&added%10!=9){x=22+(float)random.NextDouble()*6;z=-20+(float)random.NextDouble()*15;y=2.8f;}
                     else if(added%10==9){x=-26+(float)random.NextDouble()*52;z=14+(float)random.NextDouble()*4;y=4;}
-                    else{x=-27+(float)random.NextDouble()*54;z=-51+(float)random.NextDouble()*61;y=0;}
+                    else{x=-27+(float)random.NextDouble()*54;z=-37+(float)random.NextDouble()*47;y=0;}
                     if(!NavMesh.SamplePosition(new Vector3(x,y,z),out var hit,.8f,NavMesh.AllAreas)||Mathf.Abs(hit.position.y-y)>.35f)continue;
                     point=hit.position;
                     if(pickups.Any(p=>p.available&&(p.transform.position-point).sqrMagnitude<1.25f)||heroes.Any(h=>(h.transform.position-point).sqrMagnitude<4.8f))continue;
@@ -110,7 +110,26 @@ namespace Kingdoms.Survival
             Instance=this;
             if(navigation)navInstance=NavMesh.AddNavMeshData(navigation);
             foreach(var h in heroes)h.arena=this;
-            foreach(var p in pickups)p.arena=this;
+            foreach(var p in pickups)
+            {
+                p.arena=this;
+                // Remove all items located down past the southern boundary (z < -39.0)!
+                if(p.transform.position.z<-39.0f)
+                {
+                    if(p.kind==SupplyKind.WarriorLife)
+                    {
+                        // Keep the Warrior's single extra-life supply inside the playable plaza!
+                        p.transform.position=new Vector3(-8.5f,0f,-29.5f);
+                    }
+                    else
+                    {
+                        p.available=false;
+                        p.rechargeEachRest=false;
+                        p.reserveDrop=true;
+                        p.gameObject.SetActive(false);
+                    }
+                }
+            }
             CreateBonusStarPool();countdown=restSeconds;
         }
         void Start()
@@ -120,7 +139,63 @@ namespace Kingdoms.Survival
                 activeHero=Mathf.Clamp(BattleMatchConfig.LocalHeroSlot,0,1);
             input=new SurvivalInputReader(this);
             RefreshSuppliesForRound(SupplyRound);
+            ConvertFloorDisksToHollowRings();
             SurvivalIntroDialogue.TryStart();
+        }
+
+        void ConvertFloorDisksToHollowRings()
+        {
+            var sh = Shader.Find("BattleInKingdoms/Projectile Glow") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color");
+            foreach (var mr in FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include))
+            {
+                if (!mr) continue;
+                string n = mr.gameObject.name;
+                bool isHeroMark = string.Equals(n, "Marca azul", StringComparison.OrdinalIgnoreCase)
+                               || string.Equals(n, "Marca violeta", StringComparison.OrdinalIgnoreCase);
+                bool isSpawnDisk = n.StartsWith("Entrada de horda", StringComparison.OrdinalIgnoreCase);
+                if (!isHeroMark && !isSpawnDisk) continue;
+
+                // Hide the solid filled disk and replace with a clean hollow circular outline ring!
+                Color ringColor = isSpawnDisk
+                    ? new Color(1.0f, 0.56f, 0.14f, 0.92f)
+                    : (n.IndexOf("azul", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? new Color(0.24f, 0.66f, 1.0f, 0.95f)
+                        : new Color(0.76f, 0.36f, 1.0f, 0.95f));
+                if (mr.sharedMaterial)
+                {
+                    if (mr.sharedMaterial.HasProperty("_BaseColor")) ringColor = mr.sharedMaterial.GetColor("_BaseColor");
+                    else if (mr.sharedMaterial.HasProperty("_Color")) ringColor = mr.sharedMaterial.GetColor("_Color");
+                    ringColor.a = 0.95f;
+                }
+                mr.enabled = false;
+
+                var existing = mr.transform.Find("AroContorno");
+                if (existing) continue;
+
+                var ringGo = new GameObject("AroContorno");
+                ringGo.transform.SetParent(mr.transform, false);
+                ringGo.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+                var lr = ringGo.AddComponent<LineRenderer>();
+                lr.useWorldSpace = false;
+                lr.loop = true;
+                lr.positionCount = 48;
+                lr.widthMultiplier = isSpawnDisk ? 0.13f : 0.075f;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                var mat = new Material(sh);
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", ringColor);
+                mat.color = ringColor;
+                lr.sharedMaterial = mat;
+                lr.startColor = ringColor;
+                lr.endColor = ringColor;
+
+                // Primitive Cylinder has local radius 0.5, so local-space 0.5 matches the exact original disk border!
+                for (int i = 0; i < 48; i++)
+                {
+                    float a = i * Mathf.PI * 2f / 48f;
+                    lr.SetPosition(i, new Vector3(Mathf.Cos(a) * 0.5f, 0f, Mathf.Sin(a) * 0.5f));
+                }
+            }
         }
         void OnDestroy(){input?.Dispose();if(navInstance.valid)navInstance.Remove();if(Instance==this)Instance=null;}
         public void SwitchLocalHero()

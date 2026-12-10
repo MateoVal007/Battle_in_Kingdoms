@@ -41,18 +41,14 @@ namespace Kingdoms.ShootEmUp
                 return;
             }
 
-            if (kind == PickupKind.Armor && !transform.Find("EscudoPickup3D"))
+            if (kind == PickupKind.Armor && !transform.Find("EscudoSciFi3D"))
             {
-                var prefab = Resources.Load<GameObject>("VillageProps/ItemArmor");
-                if (prefab)
-                {
-                    foreach (Transform c in transform) c.gameObject.SetActive(false);
-                    var inst = Instantiate(prefab, transform, false);
-                    inst.name = "EscudoPickup3D";
-                    inst.transform.localPosition = Vector3.zero;
-                    inst.transform.localScale = Vector3.one * 1.15f;
-                    foreach (var col in inst.GetComponentsInChildren<Collider>(true)) Destroy(col);
-                }
+                BuildSciFiShieldVisual();
+            }
+
+            if (kind == PickupKind.PowerBoost && !transform.Find("PlasmaCore3D"))
+            {
+                BuildSciFiPlasmaVisual();
             }
 
             if (kind == PickupKind.AnimalLife || kind == PickupKind.ValkyrieLife || kind == PickupKind.ExtraLife)
@@ -96,12 +92,115 @@ namespace Kingdoms.ShootEmUp
                 gameObject.SetActive(available);
         }
 
+        Transform spinRingA, spinRingB;
+
+        static Material MakeGlowMat(Color color, Color emission)
+        {
+            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var m = new Material(sh);
+            m.SetColor("_BaseColor", color);
+            m.SetFloat("_Metallic", 0.55f);
+            m.SetFloat("_Smoothness", 0.85f);
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", emission);
+            return m;
+        }
+
+        static GameObject MakeNoCol(PrimitiveType type, string name, Transform parent, Vector3 pos, Vector3 rot, Vector3 scale, Material mat)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            var col = go.GetComponent<Collider>();
+            if (col) Destroy(col);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(rot);
+            go.transform.localScale = scale;
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        void HideBaseVisuals()
+        {
+            var selfMr = GetComponent<MeshRenderer>();
+            if (selfMr) selfMr.enabled = false;
+            foreach (Transform c in transform) c.gameObject.SetActive(false);
+        }
+
+        void BuildSciFiShieldVisual()
+        {
+            HideBaseVisuals();
+            var root = new GameObject("EscudoSciFi3D").transform;
+            root.SetParent(transform, false);
+
+            var rimMat  = MakeGlowMat(new Color(0.22f, 0.88f, 1.0f), new Color(0.18f, 0.95f, 1.45f));
+            var faceMat = MakeGlowMat(new Color(0.10f, 0.36f, 0.62f), new Color(0.10f, 0.45f, 0.85f));
+            var coreMat = MakeGlowMat(new Color(0.95f, 0.98f, 1.0f), new Color(0.75f, 1.35f, 1.75f));
+
+            // Sculpted layered Sci-Fi Energy Shield crest (main hex-plate + lower V-tip + glowing tech rim + core emblem)
+            MakeNoCol(PrimitiveType.Cube, "EscudoPlaca", root, new Vector3(0f, 0.08f, 0f), Vector3.zero, new Vector3(0.72f, 0.78f, 0.14f), faceMat);
+            MakeNoCol(PrimitiveType.Cube, "EscudoPunta", root, new Vector3(0f, -0.32f, 0f), new Vector3(0f, 0f, 45f), new Vector3(0.46f, 0.46f, 0.14f), faceMat);
+            MakeNoCol(PrimitiveType.Cube, "BordeSup", root, new Vector3(0f, 0.48f, 0f), Vector3.zero, new Vector3(0.84f, 0.10f, 0.20f), rimMat);
+            MakeNoCol(PrimitiveType.Cube, "BordeIzq", root, new Vector3(-0.38f, 0.08f, 0f), Vector3.zero, new Vector3(0.10f, 0.82f, 0.20f), rimMat);
+            MakeNoCol(PrimitiveType.Cube, "BordeDer", root, new Vector3(0.38f, 0.08f, 0f), Vector3.zero, new Vector3(0.10f, 0.82f, 0.20f), rimMat);
+            // Glowing energy diamond core on both front and back faces
+            MakeNoCol(PrimitiveType.Cube, "NucleoEscudo", root, Vector3.zero, new Vector3(0f, 0f, 45f), new Vector3(0.30f, 0.30f, 0.24f), coreMat);
+
+            // Orbiting energy ring around the shield
+            var ring = new GameObject("AroEscudo").transform;
+            ring.SetParent(root, false);
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i * Mathf.PI * 2f / 6f;
+                MakeNoCol(PrimitiveType.Cube, $"Seg_{i}", ring,
+                    new Vector3(Mathf.Cos(a) * 0.62f, Mathf.Sin(a) * 0.62f, 0f),
+                    new Vector3(0f, 0f, a * Mathf.Rad2Deg),
+                    new Vector3(0.08f, 0.22f, 0.08f), rimMat);
+            }
+            spinRingA = ring;
+        }
+
+        void BuildSciFiPlasmaVisual()
+        {
+            HideBaseVisuals();
+            var root = new GameObject("PlasmaCore3D").transform;
+            root.SetParent(transform, false);
+
+            var plasmaMat = MakeGlowMat(new Color(1.0f, 0.56f, 0.12f), new Color(1.85f, 0.72f, 0.12f));
+            var energyMat = MakeGlowMat(new Color(0.28f, 0.94f, 1.0f), new Color(0.35f, 1.40f, 1.85f));
+            var sparkMat  = MakeGlowMat(new Color(1.0f, 0.96f, 0.72f), new Color(2.0f, 1.65f, 0.70f));
+
+            // Glowing double-diamond plasma crystal core
+            MakeNoCol(PrimitiveType.Cube, "CristalPlasmaA", root, Vector3.zero, new Vector3(45f, 45f, 0f), new Vector3(0.44f, 0.44f, 0.44f), plasmaMat);
+            MakeNoCol(PrimitiveType.Cube, "CristalPlasmaB", root, Vector3.zero, new Vector3(0f, 45f, 45f), new Vector3(0.36f, 0.56f, 0.36f), sparkMat);
+
+            // Dual tilted gyroscope energy rings orbiting the plasma core
+            var ringA = new GameObject("AroPlasmaA").transform;
+            ringA.SetParent(root, false);
+            ringA.localRotation = Quaternion.Euler(32f, 0f, 22f);
+            var ringB = new GameObject("AroPlasmaB").transform;
+            ringB.SetParent(root, false);
+            ringB.localRotation = Quaternion.Euler(-32f, 0f, -22f);
+
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.PI * 2f / 8f;
+                Vector3 pos = new Vector3(Mathf.Cos(a) * 0.58f, 0f, Mathf.Sin(a) * 0.58f);
+                MakeNoCol(PrimitiveType.Cube, $"P_A{i}", ringA, pos, new Vector3(0f, -a * Mathf.Rad2Deg, 0f), new Vector3(0.08f, 0.08f, 0.24f), energyMat);
+                MakeNoCol(PrimitiveType.Cube, $"P_B{i}", ringB, pos, new Vector3(0f, -a * Mathf.Rad2Deg, 0f), new Vector3(0.08f, 0.08f, 0.22f), plasmaMat);
+            }
+            spinRingA = ringA;
+            spinRingB = ringB;
+        }
+
         void Update()
         {
             if (collected) return;
             EnsureInitialized();
             transform.position = basePos + Vector3.up * (Mathf.Sin(Time.time * 3f + basePos.x) * 0.14f);
             transform.Rotate(0f, 65f * Time.deltaTime, 0f);
+            if (spinRingA) spinRingA.Rotate(0f, 110f * Time.deltaTime, 75f * Time.deltaTime, Space.Self);
+            if (spinRingB) spinRingB.Rotate(80f * Time.deltaTime, -125f * Time.deltaTime, 0f, Space.Self);
         }
 
         // Called deterministically every simulation tick by ShootEmUpManager (Local & Online Host) so pickups NEVER fail or get skipped!
@@ -147,10 +246,10 @@ namespace Kingdoms.ShootEmUp
                         ok = manager.CollectExtraLife(uniqueId, h, null);
                         break;
                     case PickupKind.AnimalLife:
-                        ok = manager.CollectExtraLife(uniqueId, h, "¡Vida Extra de Animal Ágil (+1 Vida de Equipo)!");
+                        ok = manager.CollectExtraLife(uniqueId, h, "¡Vida Extra de Kethra (+1 Vida)!");
                         break;
                     case PickupKind.ValkyrieLife:
-                        ok = manager.CollectExtraLife(uniqueId, h, "¡Vida Extra de Valkiria (+1 Vida de Equipo)!");
+                        ok = manager.CollectExtraLife(uniqueId, h, "¡Vida Extra de Valkiria (+1 Vida)!");
                         break;
                     case PickupKind.Armor:
                         if (h.armor < manager.config.maxValkyrieArmor)

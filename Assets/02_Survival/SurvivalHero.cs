@@ -31,7 +31,7 @@ namespace Kingdoms.Survival
         {
             if(agent)return;
             spawn=transform.position;
-            agent=gameObject.AddComponent<NavMeshAgent>();agent.radius=.4f;agent.height=1.9f;agent.speed=5.5f;agent.acceleration=24;agent.angularSpeed=720;agent.stoppingDistance=.12f;agent.updateRotation=false;agent.updatePosition=false;
+            agent=gameObject.AddComponent<NavMeshAgent>();agent.radius=.4f;agent.height=1.9f;agent.speed=5.5f;agent.acceleration=24;agent.angularSpeed=720;agent.stoppingDistance=.12f;agent.updateRotation=false;agent.updatePosition=false;agent.obstacleAvoidanceType=ObstacleAvoidanceType.NoObstacleAvoidance;
             jumpMotor=gameObject.AddComponent<CharacterController>();jumpMotor.height=1.9f;jumpMotor.center=Vector3.up*.95f;jumpMotor.radius=.36f;jumpMotor.skinWidth=.025f;jumpMotor.stepOffset=.3f;jumpMotor.slopeLimit=50;GroundY=transform.position.y;
             jumpMotor.Move(Vector3.down*.03f);
             view=gameObject.AddComponent<SurvivalHeroView>();view.hero=this;view.Initialize();
@@ -77,7 +77,7 @@ namespace Kingdoms.Survival
             {
                 Face(input);
                 attackSerial++;attackAge=0;attackCooldown=IsMage?.54f:equipped?.52f:.35f;
-                if(IsMage)Cast(input,false,false);else {BattleSoundManager.Play(equipped?BattleSfx.SwordAttack:BattleSfx.Punch,0.85f);meleePending=true;hitDelay=.14f;}
+                if(IsMage)Cast(input,false,false);else {if(equipped)BattleSoundManager.Play(BattleSfx.SwordAttack,0.85f);meleePending=true;hitDelay=.14f;}
             }
             if(meleePending)
             {
@@ -97,7 +97,7 @@ namespace Kingdoms.Survival
                             enemy.Hit(equipped?28:12,false,transform.position,false);hitAny=true;
                         }
                     }
-                    if(hitAny)BattleSoundManager.Play(equipped?(hitArmored?BattleSfx.SwordHit:BattleSfx.SwordSliceHit):BattleSfx.PunchHit,0.88f);
+                    if(hitAny)BattleSoundManager.Play(equipped?(hitArmored?BattleSfx.SwordHit:BattleSfx.SwordSliceHit):BattleSfx.Punch,0.88f);
                 }
             }
         }
@@ -127,10 +127,27 @@ namespace Kingdoms.Survival
             bool planning=agent.enabled&&agent.isOnNavMesh;
             if(planning){agent.nextPosition=transform.position;if(agent.hasPath)agent.ResetPath();}
             Vector3 move=Vector3.zero;
-            if(!stopped && input.Move.sqrMagnitude>.01f)
+            if(!stopped && input.Move.sqrMagnitude>.02f)
                 move=new Vector3(input.Move.x,0,input.Move.y).normalized*5.5f;
             verticalVelocity=jumpMotor.isGrounded?-2:Mathf.Max(-24,verticalVelocity-24*dt);
-            var before=transform.position;var flags=jumpMotor.Move((move+Vector3.up*verticalVelocity)*dt);
+            var before=transform.position;
+            CollisionFlags flags;
+            if(move.sqrMagnitude<.0001f && jumpMotor.isGrounded)
+            {
+                // Keep exact XZ when standing still or casting so external collisions/NavMesh NEVER drift the hero sideways!
+                // Same grounding push as normal movement (-2 m/s) so the controller stays firmly grounded (no fake airborne/falling pose)!
+                flags=jumpMotor.Move(Vector3.up*verticalVelocity*dt);
+                if(Mathf.Abs(transform.position.x-before.x)>0.001f || Mathf.Abs(transform.position.z-before.z)>0.001f)
+                {
+                    jumpMotor.enabled=false;
+                    transform.position=new Vector3(before.x,transform.position.y,before.z);
+                    jumpMotor.enabled=true;
+                }
+            }
+            else
+            {
+                flags=jumpMotor.Move((move+Vector3.up*verticalVelocity)*dt);
+            }
             ClampInsideArenaBounds();
             moveSpeed=Vector3.ProjectOnPlane(transform.position-before,Vector3.up).magnitude/Mathf.Max(.0001f,dt);
             if((flags&CollisionFlags.Below)==0&&!jumpMotor.isGrounded)
@@ -143,10 +160,10 @@ namespace Kingdoms.Survival
         void ClampInsideArenaBounds()
         {
             Vector3 p=transform.position;
-            // Inner stone faces of the 3D fortress walls (thickness 2.2m) sit at X=±28.4, Z=-53.9, Z=+18.5.
-            // Keep hero capsule + visual body cleanly inside so characters NEVER clip into the stone walls!
+            // Inner stone faces of the 3D fortress walls sit at X=±28.4, Z=+18.5.
+            // Keep southern playable boundary at Z >= -39.0 so the plaza stays roomy while the camera avoids looking straight down!
             float cx=Mathf.Clamp(p.x,-27.90f,27.90f);
-            float cz=Mathf.Clamp(p.z,-53.35f,18.00f);
+            float cz=Mathf.Clamp(p.z,-39.00f,18.00f);
             // Prevent clipping through the solid north terrace masonry wall below the upper terrace
             bool inStairSlot=Mathf.Abs(cx-(-18f))<1.95f||Mathf.Abs(cx-18f)<1.95f;
             if(cz>11.45f&&p.y<3.35f&&!inStairSlot)cz=11.45f;
@@ -206,6 +223,7 @@ namespace Kingdoms.Survival
             if(armor==0){equipped=false;if(hadEquip)BattleSoundManager.Play(BattleSfx.LostArmor,0.92f);}immuneUntil=Time.time+3;
             if(Down)
             {
+                BattleSoundManager.Play(BattleSfx.PlayerDied, 0.92f);
                 deathPosition=arena.SafePoint(transform.position);hasDeathPosition=true;
                 meleePending=guarding=protectedByMagic=false;airborne=airHasGoal=false;verticalVelocity=0;
                 if(jumpMotor)jumpMotor.enabled=false;
@@ -215,7 +233,7 @@ namespace Kingdoms.Survival
             return true;
         }
         public void AddStars(int amount){stars+=amount;while(stars>=100){stars-=100;lives++;arena.notice="100 estrellas · +1 vida propia";}}
-        public bool UseLife(){if(arena.phase==ArenaPhase.Defeat||arena.TeamWiped||!Down||lives<=0)return false;lives--;BattleSoundManager.Play(BattleSfx.RessurectionPlayer,0.92f);Revive(arena.SafePoint(DeathPosition),100);return true;}
+        public bool UseLife(){if(arena.phase==ArenaPhase.Defeat||arena.TeamWiped||!Down||lives<=0)return false;lives--;BattleSoundManager.Play(BattleSfx.ResurrectedPlayerL12,0.92f);Revive(arena.SafePoint(DeathPosition),100);return true;}
         public void Revive(Vector3 at,int hp)
         {
             health=hp;hasDeathPosition=false;immuneUntil=Time.time+3;airborne=false;verticalVelocity=0;airHasGoal=false;GroundY=at.y;

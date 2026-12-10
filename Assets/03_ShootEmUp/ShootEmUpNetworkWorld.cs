@@ -8,7 +8,7 @@ namespace Kingdoms.ShootEmUp
     {
         public Vector3 Position;
         public float Facing, AimAngleDeg, MoveSpeed, GlideEnergy, ChargeProgress, AttackAge, Recovery;
-        public int Health, Armor, AttackSerial;
+        public int Health, Armor, Lives, AttackSerial;
         public NetworkBool Flying, Climbing, Crouching, Gliding, Airborne, Charged;
     }
 
@@ -131,6 +131,7 @@ namespace Kingdoms.ShootEmUp
                     Recovery = Mathf.Max(0f, h.ImmuneUntil - Time.time),
                     Health = h.health,
                     Armor = h.armor,
+                    Lives = h.lives,
                     AttackSerial = h.AttackSerial,
                     Flying = h.IsFlying,
                     Climbing = h.IsClimbing,
@@ -212,7 +213,7 @@ namespace Kingdoms.ShootEmUp
                 var h = mgr.heroes[i];
                 if (!h) continue;
                 h.ApplyRemoteState(
-                    s.Position, s.Facing, s.AimAngleDeg, s.Health, s.Armor, s.MoveSpeed,
+                    s.Position, s.Facing, s.AimAngleDeg, s.Health, s.Armor, s.Lives, s.MoveSpeed,
                     s.GlideEnergy, s.ChargeProgress, s.AttackSerial, s.AttackAge, s.Recovery,
                     s.Flying, s.Climbing, s.Crouching, s.Gliding, s.Airborne, s.Charged
                 );

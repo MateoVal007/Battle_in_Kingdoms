@@ -6,7 +6,8 @@ public sealed class VillageLift : MonoBehaviour
     const float CarryDuration = 8.5f;
     const float MinimumResponseTime = .22f;
     const float AcceptRange = 5.5f;
-    const float TetherRange = 9.0f;
+    const float TetherRange = 7.2f;
+    const float MaxVerticalLift = 5.4f;
 
     VillageGame game;
     GameObject bubble;
@@ -130,6 +131,12 @@ public sealed class VillageLift : MonoBehaviour
             if ((offset + step).sqrMagnitude > TetherRange * TetherRange
                 && Vector2.Dot(step, offset) > 0)
                 step = Vector2.ClampMagnitude(offset + step, TetherRange) - offset;
+            // Cap maximum vertical lift above the Mage so Warrior reaches high seals/ledges without flying onto cave roofs!
+            if (offset.y + step.y > MaxVerticalLift && step.y > 0f)
+            {
+                step.y = Mathf.Max(0f, MaxVerticalLift - offset.y);
+                if (velocity.y > 0f) velocity.y = 0f;
+            }
             var collisions = game.warrior.MoveInLift(step);
             if ((collisions & CollisionFlags.Sides) != 0) velocity.x = 0;
             if ((collisions & (CollisionFlags.Above | CollisionFlags.Below)) != 0) velocity.y = 0;
@@ -166,7 +173,7 @@ public sealed class VillageLift : MonoBehaviour
         bubble.SetActive(true);
         BattleSoundManager.Play(BattleSfx.ShieldEnergyActive, 0.85f);
         UpdateVisualBeam();
-        game.notice = "Burbuja activa · Mago dirige (WASD / Flechas) · G para soltar";
+        game.notice = "Burbuja activa · Mago dirige (WASD) · G para soltar";
     }
 
     bool ClearPath(Vector3 separation)
@@ -193,7 +200,7 @@ public sealed class VillageLift : MonoBehaviour
             Rect r = new Rect(416f, 128f, 448f, 54f);
             VillageFantasyHUD.DrawLiftBanner(r,
                 $"BURBUJA COOPERATIVA [G] · {CarryLeft:F1} s",
-                "Mago dirige (WASD / Flechas)  ·  [G] soltar",
+                "Mago dirige (WASD)  ·  [G] soltar",
                 CarryLeft / CarryDuration,
                 isActiveCarry: true);
             return;

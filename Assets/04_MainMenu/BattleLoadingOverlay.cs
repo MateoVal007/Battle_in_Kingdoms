@@ -18,24 +18,13 @@ namespace Kingdoms.Menu
         bool manualActive;
         float manualHideAt;
         float fadeAlpha;
-        string title = "CARGANDO REINO...";
-        string subtitle = "Preparando escenario y héroes...";
+        string title = "NIVEL 1";
         int targetLevelIndex; // 0 = L1, 1 = L2, 2 = L3, -1 = Menu/Other
         float fakeProgress;
 
         Texture2D texBackdrop, texCard, texInner, texGold, texGoldDark, texCyan, texEmerald, texTrack, texFillGold, texFillCyan, texSpark;
         Texture2D portWarrior, portMage, portAnimal, portValkyrie;
-        GUIStyle titleStyle, titleShadowStyle, subStyle, roomStyle, tipStyle, keyBarStyle, stageOnStyle, stageOffStyle, heroLabelStyle, badgeYouStyle, pctStyle, statusOkStyle, statusWaitStyle, btnStyle;
-
-        static readonly string[] Tips =
-        {
-            "Consejo: En Nivel 1 usa <color=#FFE066><b>[L + W]</b></color> con el Guerrero para bloquear flechas desde arriba.",
-            "Consejo: Acércate a tu compañero y pulsen <color=#FFE066><b>[G]</b></color> ambos para elevar al Guerrero en burbuja a zonas altas.",
-            "Consejo: Si caes en combate, pulsa <color=#FFE066><b>[T]</b></color> para revivir en el mismo sitio gastando una vida.",
-            "Consejo: En Nivel 3 los Escudos de Energía azules absorben el 100% del daño y <color=#FFE066><b>[C]</b></color> activa la habilidad combinada.",
-            "Consejo: Puedes ajustar el volumen de Música y Efectos en cualquier momento desde Pausa <color=#FFE066><b>[Esc]</b></color>."
-        };
-        int tipIndex;
+        GUIStyle titleStyle, titleShadowStyle, subStyle, roomStyle, heroLabelStyle, badgeYouStyle, pctStyle, statusOkStyle, statusWaitStyle, btnStyle;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -68,17 +57,23 @@ namespace Kingdoms.Menu
             return (int)BattleMatchConfig.SelectedLevel;
         }
 
+        static string CleanShortTitle(int lvlIdx)
+        {
+            if (lvlIdx == 0) return "NIVEL 1";
+            if (lvlIdx == 1) return "NIVEL 2";
+            if (lvlIdx == 2) return "NIVEL 3";
+            return "MENÚ PRINCIPAL";
+        }
+
         public static void ShowTransition(string customTitle, string customSubtitle, float minSeconds = 0.85f)
         {
             var inst = EnsureInstance();
-            inst.title = string.IsNullOrEmpty(customTitle) ? "CARGANDO..." : customTitle;
-            inst.subtitle = string.IsNullOrEmpty(customSubtitle) ? "Sincronizando escena..." : customSubtitle;
-            inst.targetLevelIndex = DetectLevelIndex(inst.title);
+            inst.targetLevelIndex = DetectLevelIndex(customTitle);
+            inst.title = CleanShortTitle(inst.targetLevelIndex);
             inst.manualActive = true;
             inst.manualHideAt = Time.unscaledTime + Mathf.Max(0.45f, minSeconds);
             inst.fakeProgress = 0.14f;
             inst.fadeAlpha = 1f;
-            inst.tipIndex = Random.Range(0, Tips.Length);
         }
 
         void Awake()
@@ -104,16 +99,11 @@ namespace Kingdoms.Menu
                 return;
             }
             targetLevelIndex = DetectLevelIndex(scene.name);
-            title = scene.name.Contains("ShootEmUp") ? "NIVEL 3 · FORTALEZA AÉREA SCI-FI"
-                  : scene.name.Contains("Supervivencia") ? "NIVEL 2 · DEFENSA DE LA PLAZA"
-                  : scene.name.Contains("Plataformas3D") ? "PROTOTIPO 3D · ISLAS CELESTES"
-                  : "NIVEL 1 · PUEBLO DEL ROBLE";
-            subtitle = BattleMatchConfig.IsOnline ? "Sincronizando partida cooperativa online..." : "Preparando escenario, enemigos y héroes...";
+            title = CleanShortTitle(targetLevelIndex);
             manualActive = true;
             manualHideAt = Time.unscaledTime + 0.72f;
             fakeProgress = 0.56f;
             fadeAlpha = 1f;
-            tipIndex = Random.Range(0, Tips.Length);
         }
 
         bool IsWaitingOnlineReconnect(out string statusLine, out string roomCode, out int playerCount)
@@ -225,28 +215,16 @@ namespace Kingdoms.Menu
             portAnimal   = LoadPortrait("Portrait_Animal_TalkSheet");
             portValkyrie = LoadPortrait("Portrait_Valkiria_TalkSheet");
 
-            titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 23, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             BattleUIStyles.SetTextColor(titleStyle, new Color(1.0f, 0.90f, 0.44f));
             titleShadowStyle = new GUIStyle(titleStyle);
             BattleUIStyles.SetTextColor(titleShadowStyle, new Color(0f, 0f, 0f, 0.95f));
 
             subStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            BattleUIStyles.SetTextColor(subStyle, new Color(0.90f, 0.94f, 0.99f));
+            BattleUIStyles.SetTextColor(subStyle, new Color(0.88f, 0.92f, 0.98f));
 
             roomStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             BattleUIStyles.SetTextColor(roomStyle, new Color(0.46f, 0.94f, 1.0f));
-
-            tipStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Normal, alignment = TextAnchor.MiddleCenter, wordWrap = true, richText = true };
-            BattleUIStyles.SetTextColor(tipStyle, new Color(0.86f, 0.88f, 0.94f));
-
-            keyBarStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, richText = true };
-            BattleUIStyles.SetTextColor(keyBarStyle, new Color(0.92f, 0.94f, 0.98f));
-
-            stageOnStyle = new GUIStyle(GUI.skin.label) { fontSize = 11, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            BattleUIStyles.SetTextColor(stageOnStyle, new Color(1.0f, 0.90f, 0.42f));
-
-            stageOffStyle = new GUIStyle(GUI.skin.label) { fontSize = 11, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            BattleUIStyles.SetTextColor(stageOffStyle, new Color(0.56f, 0.58f, 0.66f));
 
             heroLabelStyle = new GUIStyle(GUI.skin.label) { fontSize = 11, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             BattleUIStyles.SetTextColor(heroLabelStyle, new Color(0.98f, 0.92f, 0.72f));
@@ -301,15 +279,6 @@ namespace Kingdoms.Menu
             GUI.Label(new Rect(r.x + 2f, r.yMax - 20f, r.width - 4f, 18f), heroName, heroLabelStyle);
         }
 
-        string QuickControlsForLevel(int lvlIdx)
-        {
-            if (lvlIdx == 2)
-                return "<color=#FFE066><b>[W A S D]</b></color> Mover / Vuelo 360°   ·   <color=#FFE066><b>[Clic Izq / F]</b></color> Disparar   ·   <color=#FFE066><b>[C]</b></color> Combinada   ·   <color=#FFE066><b>[T]</b></color> Revivir";
-            if (lvlIdx == 1)
-                return "<color=#FFE066><b>[W A S D]</b></color> Mover 3D   ·   <color=#FFE066><b>[Espacio]</b></color> Saltar   ·   <color=#FFE066><b>[Clic / F]</b></color> Atacar   ·   <color=#FFE066><b>[L]</b></color> Escudo   ·   <color=#FFE066><b>[T]</b></color> Revivir";
-            return "<color=#FFE066><b>[A / D]</b></color> Mover   ·   <color=#FFE066><b>[Espacio]</b></color> Saltar   ·   <color=#FFE066><b>[F / Clic]</b></color> Atacar   ·   <color=#FFE066><b>[G]</b></color> Burbuja Coop   ·   <color=#FFE066><b>[T]</b></color> Revivir";
-        }
-
         void OnGUI()
         {
             bool waitingOnline = IsWaitingOnlineReconnect(out string onlineStatus, out string roomCode, out int players);
@@ -342,8 +311,8 @@ namespace Kingdoms.Menu
                 GUI.DrawTexture(new Rect(0f, 0f, vw, 4f), accent);
                 GUI.DrawTexture(new Rect(0f, vh - 4f, vw, 4f), accent);
 
-                float cardW = 780f;
-                float cardH = waitingOnline ? 430f : 386f;
+                float cardW = 680f;
+                float cardH = waitingOnline ? 318f : 216f;
                 Rect card = new Rect((vw - cardW) * 0.5f, (vh - cardH) * 0.5f, cardW, cardH);
 
                 // Sculpted card frame with double forged border & corner rivets
@@ -356,33 +325,18 @@ namespace Kingdoms.Menu
                 GUI.DrawTexture(new Rect(card.x + 6f, card.yMax - 6f - rv, rv, rv), accent);
                 GUI.DrawTexture(new Rect(card.xMax - 6f - rv, card.yMax - 6f - rv, rv, rv), accent);
 
-                // 1. Top Campaign Realm Strip (I · II · III) when entering a gameplay level
-                float yCursor = card.y + 18f;
-                if (targetLevelIndex >= 0)
-                {
-                    string[] realms = { "I · PUEBLO DEL ROBLE", "II · ARENA DE LA PLAZA", "III · FORTALEZA SCI-FI" };
-                    float rw = (card.width - 80f) / 3f;
-                    for (int i = 0; i < 3; i++)
-                    {
-                        bool activeRealm = i == targetLevelIndex;
-                        Rect rr = new Rect(card.x + 28f + i * (rw + 12f), yCursor, rw, 26f);
-                        GUI.DrawTexture(new Rect(rr.x - 1f, rr.y - 1f, rr.width + 2f, rr.height + 2f), activeRealm ? accent : texGoldDark);
-                        GUI.DrawTexture(rr, activeRealm ? texInner : texTrack);
-                        GUI.Label(rr, realms[i], activeRealm ? stageOnStyle : stageOffStyle);
-                    }
-                    yCursor += 38f;
-                }
-
-                // 2. Hero Medallions (left & right) + Center Orbital Rune Loader & Title
+                // 1. Clean Hero Medallions (left & right) + Center Orbital Rune Loader & Title
+                float yCursor = card.y + 22f;
                 int mySlot = BattleMatchConfig.LaunchedFromMenu ? BattleMatchConfig.LocalHeroSlot : 0;
-                if (targetLevelIndex >= 0)
+                bool hasPortraits = targetLevelIndex >= 0;
+                if (hasPortraits)
                 {
                     Texture2D p0 = targetLevelIndex == 2 ? portAnimal : portWarrior;
                     Texture2D p1 = targetLevelIndex == 2 ? portValkyrie : portMage;
-                    string n0 = targetLevelIndex == 2 ? "ANIMAL ÁGIL" : "GUERRERO";
+                    string n0 = targetLevelIndex == 2 ? "KETHRA" : "GUERRERO";
                     string n1 = targetLevelIndex == 2 ? "VALKIRIA" : "MAGO";
-                    DrawHeroMedallion(new Rect(card.x + 28f, yCursor + 6f, 96f, 114f), p0, n0, mySlot == 0, accent);
-                    DrawHeroMedallion(new Rect(card.xMax - 124f, yCursor + 6f, 96f, 114f), p1, n1, mySlot == 1, accent);
+                    DrawHeroMedallion(new Rect(card.x + 24f, yCursor + 6f, 96f, 112f), p0, n0, mySlot == 0, accent);
+                    DrawHeroMedallion(new Rect(card.xMax - 120f, yCursor + 6f, 96f, 112f), p1, n1, mySlot == 1, accent);
                 }
 
                 // Dual-ring orbiting rune sparks centered between portraits
@@ -391,53 +345,54 @@ namespace Kingdoms.Menu
                 for (int i = 0; i < 10; i++)
                 {
                     float ang = Time.unscaledTime * 3.6f + i * (Mathf.PI * 2f / 10f);
-                    float dx = Mathf.Cos(ang) * 22f;
-                    float dy = Mathf.Sin(ang) * 22f;
-                    float sz = (i == 0) ? 7.5f : Mathf.Lerp(3f, 6.5f, (10 - i) / 10f);
+                    float dx = Mathf.Cos(ang) * 20f;
+                    float dy = Mathf.Sin(ang) * 20f;
+                    float sz = (i == 0) ? 7f : Mathf.Lerp(3f, 6f, (10 - i) / 10f);
                     GUI.DrawTexture(new Rect(cx + dx - sz * 0.5f, cy + dy - sz * 0.5f, sz, sz), i % 2 == 0 ? texGold : texCyan);
                 }
                 for (int i = 0; i < 4; i++)
                 {
                     float ang = -Time.unscaledTime * 5.0f + i * (Mathf.PI * 0.5f);
-                    GUI.DrawTexture(new Rect(cx + Mathf.Cos(ang) * 10f - 2.5f, cy + Mathf.Sin(ang) * 10f - 2.5f, 5f, 5f), texSpark);
+                    GUI.DrawTexture(new Rect(cx + Mathf.Cos(ang) * 9f - 2.5f, cy + Mathf.Sin(ang) * 9f - 2.5f, 5f, 5f), texSpark);
                 }
 
-                string head = waitingOnline ? "CONECTANDO PARTIDA COOPERATIVA" : title;
-                string sub  = waitingOnline ? onlineStatus : subtitle;
-                float midX = card.x + 136f;
-                float midW = card.width - 272f;
-                GUI.Label(new Rect(midX + 2f, yCursor + 68f, midW, 30f), head, titleShadowStyle);
-                GUI.Label(new Rect(midX, yCursor + 66f, midW, 30f), head, titleStyle);
-                GUI.Label(new Rect(midX, yCursor + 98f, midW, 24f), sub, subStyle);
+                string head = waitingOnline ? "ESPERANDO COMPAÑERO" : title;
+                titleStyle.fontSize = waitingOnline ? 21 : 24;
+                titleShadowStyle.fontSize = titleStyle.fontSize;
+                float midX = hasPortraits ? card.x + 132f : card.x + 36f;
+                float midW = hasPortraits ? card.width - 264f : card.width - 72f;
+                GUI.Label(new Rect(midX + 2f, yCursor + 70f, midW, 32f), head, titleShadowStyle);
+                GUI.Label(new Rect(midX, yCursor + 68f, midW, 32f), head, titleStyle);
+                if (!waitingOnline)
+                    GUI.Label(new Rect(midX, yCursor + 102f, midW, 22f), "CARGANDO...", subStyle);
 
-                float barY = yCursor + 138f;
+                float barY = yCursor + 144f;
 
-                // 3. Online 2-Player Connection Pills (cleanly hides code on Public rooms!)
+                // 2. Online 2-Player Connection Pills (clean, minimal, no code on Public rooms!)
                 if (waitingOnline)
                 {
-                    string roomTxt = BattleMatchConfig.IsPublicRoom ? "SALA PÚBLICA" : $"SALA PRIVADA · {roomCode}";
-                    GUI.Label(new Rect(card.x + 40f, barY - 8f, card.width - 80f, 22f),
-                        $"{roomTxt}   ·   JUGADORES: {players}/2", roomStyle);
+                    string roomTxt = BattleMatchConfig.IsPublicRoom ? "SALA PÚBLICA" : $"CÓDIGO: {roomCode}";
+                    GUI.Label(new Rect(card.x + 40f, barY - 14f, card.width - 80f, 22f), $"{roomTxt}  ·  {players}/2", roomStyle);
 
-                    float pW = (card.width - 104f) * 0.5f;
-                    Rect p1R = new Rect(card.x + 42f, barY + 18f, pW, 32f);
-                    Rect p2R = new Rect(p1R.xMax + 20f, barY + 18f, pW, 32f);
+                    float pW = (card.width - 96f) * 0.5f;
+                    Rect p1R = new Rect(card.x + 38f, barY + 14f, pW, 30f);
+                    Rect p2R = new Rect(p1R.xMax + 20f, barY + 14f, pW, 30f);
 
                     bool p1Ok = players >= 1;
                     bool p2Ok = players >= 2;
                     GUI.DrawTexture(new Rect(p1R.x - 1f, p1R.y - 1f, p1R.width + 2f, p1R.height + 2f), p1Ok ? texEmerald : texCyan);
                     GUI.DrawTexture(p1R, texInner);
-                    GUI.Label(p1R, p1Ok ? "JUGADOR 1 (Anfitrión)  ·  CONECTADO ✓" : "JUGADOR 1 (Anfitrión)  ·  CONECTANDO...", p1Ok ? statusOkStyle : statusWaitStyle);
+                    GUI.Label(p1R, p1Ok ? "J1 · LISTO ✓" : "J1 · CONECTANDO...", p1Ok ? statusOkStyle : statusWaitStyle);
 
                     GUI.DrawTexture(new Rect(p2R.x - 1f, p2R.y - 1f, p2R.width + 2f, p2R.height + 2f), p2Ok ? texEmerald : texCyan);
                     GUI.DrawTexture(p2R, texInner);
-                    GUI.Label(p2R, p2Ok ? "JUGADOR 2 (Invitado)  ·  CONECTADO ✓" : "JUGADOR 2 (Invitado)  ·  ESPERANDO...", p2Ok ? statusOkStyle : statusWaitStyle);
+                    GUI.Label(p2R, p2Ok ? "J2 · LISTO ✓" : "J2 · ESPERANDO...", p2Ok ? statusOkStyle : statusWaitStyle);
 
-                    barY += 62f;
+                    barY += 58f;
                 }
 
-                // 4. Forged Segmented Energy Progress Bar + Comet Spark + Percentage
-                Rect bar = new Rect(card.x + 42f, barY, card.width - 134f, 18f);
+                // 3. Forged Segmented Energy Progress Bar + Comet Spark + Percentage
+                Rect bar = new Rect(card.x + 38f, barY, card.width - 126f, 18f);
                 GUI.DrawTexture(new Rect(bar.x - 2f, bar.y - 2f, bar.width + 4f, bar.height + 4f), accent);
                 GUI.DrawTexture(bar, texTrack);
 
@@ -464,23 +419,10 @@ namespace Kingdoms.Menu
                 for (int n = 1; n < 10; n++)
                     GUI.DrawTexture(new Rect(bar.x + bar.width * (n / 10f), bar.y, 1f, bar.height), texTrack);
 
-                // 5. Intuitive Quick-Controls Bar for the target level!
-                if (targetLevelIndex >= 0)
-                {
-                    Rect ctrlBox = new Rect(card.x + 34f, bar.yMax + 18f, card.width - 68f, 34f);
-                    GUI.DrawTexture(new Rect(ctrlBox.x - 1f, ctrlBox.y - 1f, ctrlBox.width + 2f, ctrlBox.height + 2f), texGoldDark);
-                    GUI.DrawTexture(ctrlBox, texInner);
-                    GUI.Label(ctrlBox, QuickControlsForLevel(targetLevelIndex), keyBarStyle);
-                }
-
-                // 6. Highlighted Gameplay Tip
-                float tipY = targetLevelIndex >= 0 ? bar.yMax + 62f : bar.yMax + 22f;
-                GUI.Label(new Rect(card.x + 38f, tipY, card.width - 76f, 36f), Tips[tipIndex % Tips.Length], tipStyle);
-
-                // 7. Cancel button when waiting online
+                // 4. Cancel button when waiting online
                 if (waitingOnline)
                 {
-                    if (GUI.Button(new Rect(card.x + card.width * 0.5f - 135f, card.yMax - 50f, 270f, 36f), "Cancelar y volver al Menú", btnStyle))
+                    if (GUI.Button(new Rect(card.x + card.width * 0.5f - 125f, card.yMax - 52f, 250f, 34f), "Volver al Menú", btnStyle))
                     {
                         manualActive = false;
                         BattleCampaignFlow.ReturnToMainMenu();
@@ -694,7 +636,7 @@ namespace Kingdoms.Menu
             bool showSciFiPair = completedLevelNumber >= 2;
             Texture2D leftPort  = showSciFiPair ? portAnimal : portWarrior;
             Texture2D rightPort = showSciFiPair ? portValkyrie : portMage;
-            string leftLabel    = showSciFiPair ? "ANIMAL ÁGIL" : "GUERRERO";
+            string leftLabel    = showSciFiPair ? "KETHRA" : "GUERRERO";
             string rightLabel   = showSciFiPair ? "VALKIRIA" : "MAGO";
 
             DrawPortraitCard(new Rect(card.x + 30f, card.y + 142f, 96f, 114f), leftPort, leftLabel, accent);
@@ -759,6 +701,100 @@ namespace Kingdoms.Menu
                 GUI.Label(new Rect(card.x + 40f, btnY + 8f, card.width - 80f, 26f),
                     "Sincronizando el cambio de reino con tu compañero online...", countStyle);
             }
+        }
+    }
+
+    /// <summary>
+    /// Compact pulsing / glowing / breathing [T] Revive badge placed neatly beside the player's HUD plate
+    /// across Levels 1, 2 & 3 whenever the hero falls in combat with extra lives remaining!
+    /// </summary>
+    public static class BattleRevivePromptUI
+    {
+        static bool init;
+        static Texture2D texCard, texGold, texGlow, texKeyFace, texKeyRim;
+        static GUIStyle subStyle, keyStyle, keyShadowStyle;
+
+        static Texture2D MakeTex(Color c)
+        {
+            var t = new Texture2D(2, 2) { hideFlags = HideFlags.HideAndDontSave };
+            for (int y = 0; y < 2; y++)
+                for (int x = 0; x < 2; x++) t.SetPixel(x, y, c);
+            t.Apply();
+            return t;
+        }
+
+        static void EnsureInit()
+        {
+            if (init) return;
+            init = true;
+
+            texCard    = MakeTex(new Color(0.08f, 0.035f, 0.048f, 0.94f));
+            texGold    = MakeTex(new Color(1.00f, 0.82f, 0.24f, 1.00f));
+            texGlow    = MakeTex(new Color(1.00f, 0.92f, 0.48f, 1.00f));
+            texKeyRim  = MakeTex(new Color(1.00f, 0.94f, 0.46f, 1.00f));
+            texKeyFace = MakeTex(new Color(0.95f, 0.66f, 0.12f, 1.00f));
+
+            subStyle = new GUIStyle(GUI.skin.label) { fontSize = 10, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            BattleUIStyles.SetTextColor(subStyle, new Color(1.0f, 0.90f, 0.46f));
+
+            keyStyle = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            BattleUIStyles.SetTextColor(keyStyle, new Color(0.08f, 0.04f, 0.02f));
+
+            keyShadowStyle = new GUIStyle(keyStyle);
+            BattleUIStyles.SetTextColor(keyShadowStyle, new Color(1.0f, 0.96f, 0.72f, 0.90f));
+        }
+
+        public static void Draw(string keyLabel, int livesLeft, bool onRightSide)
+        {
+            if (livesLeft <= 0) return;
+            EnsureInit();
+            BattleUIStyles.LockSkinLabels();
+
+            float t = Time.unscaledTime;
+            float wave = (Mathf.Sin(t * 6.4f) + 1f) * 0.5f; // 0..1
+            float glowAlpha = Mathf.Lerp(0.62f, 1.0f, wave);
+            float keyScale = Mathf.Lerp(0.90f, 1.18f, wave);
+            float haloExpand = Mathf.Repeat(t * 1.4f, 1f);
+
+            // Compact square neatly beside the hero's HUD plate (left plate ends at x=358; right plate starts at x=922)
+            const float boxW = 72f;
+            const float boxH = 74f;
+            float bx = onRightSide ? 842f : 366f;
+            float by = 26f;
+            Rect card = new Rect(bx, by, boxW, boxH);
+
+            Color prevCol = GUI.color;
+
+            // Expanding luminous pulse behind the compact square
+            float haloSz = 62f + haloExpand * 28f;
+            float cx = card.x + card.width * 0.5f;
+            float cy = card.y + 31f;
+            GUI.color = new Color(1f, 0.88f, 0.34f, (1f - haloExpand) * 0.52f);
+            GUI.DrawTexture(new Rect(cx - haloSz * 0.5f, cy - haloSz * 0.5f, haloSz, haloSz), texGlow);
+
+            // Glowing golden border + dark body
+            GUI.color = new Color(1f, 1f, 1f, glowAlpha);
+            GUI.DrawTexture(new Rect(card.x - 2f, card.y - 2f, card.width + 4f, card.height + 4f), texGold);
+            GUI.color = Color.white;
+            GUI.DrawTexture(card, texCard);
+
+            // Breathing / scaling golden [T] keycap
+            float kSz = 38f * keyScale;
+            Rect kOuter = new Rect(cx - kSz * 0.5f, cy - kSz * 0.5f, kSz, kSz);
+            GUI.DrawTexture(new Rect(kOuter.x - 2f, kOuter.y - 2f, kOuter.width + 4f, kOuter.height + 4f), texKeyRim);
+            GUI.DrawTexture(kOuter, texKeyFace);
+            GUI.color = new Color(1f, 1f, 1f, 0.35f + wave * 0.28f);
+            GUI.DrawTexture(new Rect(kOuter.x + 3f, kOuter.y + 3f, kOuter.width - 6f, kOuter.height * 0.32f), texGlow);
+
+            GUI.color = Color.white;
+            int fontSz = Mathf.RoundToInt(22f * keyScale);
+            keyStyle.fontSize = fontSz;
+            keyShadowStyle.fontSize = fontSz;
+            GUI.Label(new Rect(kOuter.x + 1f, kOuter.y + 1f, kOuter.width, kOuter.height), keyLabel, keyShadowStyle);
+            GUI.Label(kOuter, keyLabel, keyStyle);
+
+            GUI.Label(new Rect(card.x + 2f, card.yMax - 18f, card.width - 4f, 16f), "REVIVIR", subStyle);
+            GUI.color = prevCol;
         }
     }
 }

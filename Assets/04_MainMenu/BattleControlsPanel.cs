@@ -21,7 +21,7 @@ namespace Kingdoms.Menu
 
             // 3 Level Tabs
             float tabW = (w - 16f) / 3f;
-            string[] tabNames = { "NIVEL 1 · PUEBLO", "NIVEL 2 · ARENA", "NIVEL 3 · FORTALEZA" };
+            string[] tabNames = { "NIVEL 1", "NIVEL 2", "NIVEL 3" };
             for (int i = 0; i < 3; i++)
             {
                 var st = levelTab == i ? theme.PrimaryBtn : theme.SecondaryBtn;
@@ -39,22 +39,22 @@ namespace Kingdoms.Menu
                 DrawCard(new Rect(x, y, w, cardH), theme, "GUERRERO (Nivel 1)", theme.BadgeGold,
                     $"• {K("A / D")}: Moverse   ·   {K("Espacio")} / {K("W")}: Saltar   ·   {K("S")}: Agacharse\n" +
                     $"• {K("F")} / {K("Clic Izq")}: Atacar (puños o espada) y abrir cofres\n" +
-                    $"• {K("L")}: Cubrirse con escudo   ·   {K("L + W")}: Escudo arriba   ·   {K("L + F")}: Golpe cubierto\n" +
+                    $"• {K("L")} / {K("Clic Der")}: Cubrirse con escudo   ·   {K("L / Clic Der + W")}: Escudo arriba   ·   {K("L + F")}: Golpe cubierto\n" +
                     $"• {K("G")}: Elevación cooperativa con el Mago   ·   {K("T")}: Revivir con vida extra");
                 y += cardH + 10f;
                 DrawCard(new Rect(x, y, w, cardH), theme, "MAGO (Nivel 1)", theme.BadgeCyan,
-                    $"• {K("A / D")} (o {K("Flechas")}): Moverse   ·   {K("Espacio")} / {K("↑")}: Saltar   ·   {K("S")} / {K("↓")}: Agacharse\n" +
+                    $"• {K("A / D")}: Moverse   ·   {K("Espacio")} / {K("W")}: Saltar   ·   {K("S")}: Agacharse\n" +
                     $"• {K("F")} / {K("K")} / {K("Clic Izq")}: Disparo arcano básico\n" +
                     $"• {K("Q / E")}: Cambiar grimorio (Fuego, Hielo, Protección)   ·   {K("R")}: Usar magia\n" +
-                    $"• {K("G")}: Burbuja cooperativa   ·   {K("T")} / {K("Y")}: Revivir   ·   {K("Tab")}: Cambiar (local)");
+                    $"• {K("G")}: Burbuja cooperativa   ·   {K("T")}: Revivir con vida extra");
             }
             else if (levelTab == 1)
             {
                 DrawCard(new Rect(x, y, w, cardH), theme, "GUERRERO (Nivel 2 · Supervivencia 3D)", theme.BadgeGold,
                     $"• {K("W / A / S / D")}: Moverse en 3D   ·   {K("Espacio")}: Saltar\n" +
                     $"• {K("F")} / {K("Clic Izq")}: Atacar hacia donde apuntas con el ratón\n" +
-                    $"• {K("G")} / {K("L")}: Bloquear con escudo (reduce daño de frente)\n" +
-                    $"• {K("T")}: Revivir en el sitio (cuesta 1 vida)   ·   {K("Tab")}: Cambiar héroe (local)");
+                    $"• {K("L")} / {K("Clic Der")} / {K("G")}: Bloquear con escudo (reduce daño de frente)\n" +
+                    $"• {K("T")}: Revivir en el sitio (cuesta 1 vida)");
                 y += cardH + 10f;
                 DrawCard(new Rect(x, y, w, cardH), theme, "MAGO (Nivel 2 · Supervivencia 3D)", theme.BadgeCyan,
                     $"• {K("W / A / S / D")}: Moverse en 3D   ·   {K("Espacio")}: Saltar\n" +
@@ -64,7 +64,7 @@ namespace Kingdoms.Menu
             }
             else
             {
-                DrawCard(new Rect(x, y, w, cardH), theme, "ANIMAL ÁGIL (Nivel 3 · Fortaleza Sci-Fi)", theme.BadgeGold,
+                DrawCard(new Rect(x, y, w, cardH), theme, "KETHRA (Nivel 3 · Fortaleza Sci-Fi)", theme.BadgeGold,
                     $"• A pie: {K("A / D")} mover · {K("S")} agachar · {K("W / S")} escaleras · {K("Espacio x2")}: Doble Salto\n" +
                     $"• Vuelo 360°: {K("W / A / S / D")} mover · Ratón o {K("J / L")} apuntar en 360°\n" +
                     $"• {K("Clic Izq")} / {K("F")}: Disparo rápido   ·   {K("R")} / mantener {K("G")}: Flecha Perforante\n" +
